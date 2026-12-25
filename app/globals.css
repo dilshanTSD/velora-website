@@ -1,26 +1,184 @@
 @import "tailwindcss";
 
+/* =====================================
+   VE' LORA - BRAND DESIGN SYSTEM
+   Modern Feminine Luxury
+===================================== */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #fffaf7;
+  --foreground: #493b37;
+
+  --color-blush: #f5dfe1;
+  --color-ivory: #fffaf2;
+  --color-gold: #c6a46a;
+  --color-taupe: #9a8178;
+  --color-rose: #d9aeb3;
+
+  --color-soft-pink: #f8eeeb;
+  --color-warm-white: #fff7f3;
+  --color-deep-rose: #805f5b;
+
+  --font-body: Arial, Helvetica, sans-serif;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
+  --color-blush: var(--color-blush);
+  --color-ivory: var(--color-ivory);
+  --color-gold: var(--color-gold);
+  --color-taupe: var(--color-taupe);
+  --color-rose: var(--color-rose);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Global Reset */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
 }
 
 body {
+  margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+}
+
+/* Text Selection */
+
+::selection {
+  background: #f0d5d9;
+  color: #493b37;
+}
+
+/* Smooth Transitions */
+
+a,
+button {
+  transition:
+    color 0.3s ease,
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    transform 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+/* Luxury Gold Divider */
+
+.gold-divider {
+  width: 90px;
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--color-gold),
+    transparent
+  );
+  margin: 0 auto;
+}
+
+/* Elegant Decorative Glow */
+
+.soft-glow {
+  background: radial-gradient(
+    circle,
+    rgba(245, 223, 225, 0.65),
+    transparent 70%
+  );
+}
+
+/* Premium Hover Effect */
+
+.luxury-hover {
+  transition: all 0.35s ease;
+}
+
+.luxury-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 30px rgba(154, 113, 111, 0.12);
+}
+
+/* Elegant Button */
+
+.luxury-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-gold);
+  border-radius: 999px;
+  padding: 14px 32px;
+  color: var(--color-taupe);
+  letter-spacing: 0.2em;
+  font-size: 11px;
+  transition: all 0.3s ease;
+}
+
+.luxury-button:hover {
+  background: var(--color-gold);
+  color: white;
+}
+
+/* Focus Accessibility */
+
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 4px;
+}
+
+/* Mobile Optimization */
+
+@media (max-width: 640px) {
+  html {
+    scroll-padding-top: 60px;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+}
+
+/* Reduced Motion Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
