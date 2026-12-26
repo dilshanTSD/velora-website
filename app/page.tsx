@@ -1,60 +1,45 @@
 import Image from "next/image";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import {
+  HomepageOfferSpotlight,
+  HomepageProductShowcase,
+  type HomeOffer,
+  type HomeOfferItem,
+  type HomeOfferTier,
+  type HomeProduct,
+  type HomeProductTier,
+} from "@/app/components/homepage-interactions";
 
 const whatsapp = "94764470582";
+const heroImage =
+  "https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=1800&q=90";
+const storyImage =
+  "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=1200&q=90";
 
-const collections = [
-  {
-    number: "01",
-    title: "Celebration Cakes",
-    description: "Beautifully crafted cakes for your unforgettable moments.",
-    image:
-      "https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=900&q=85",
-  },
-  {
-    number: "02",
-    title: "Desserts & Sweets",
-    description: "Little indulgences that make every day sweeter.",
-    image:
-      "https://images.unsplash.com/photo-1488477181946-6428a0291777?w=900&q=85",
-  },
-  {
-    number: "03",
-    title: "Pastries & Bakery",
-    description: "Freshly prepared favourites with delightful flavours.",
-    image:
-      "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=900&q=85",
-  },
-  {
-    number: "04",
-    title: "Savoury Delights",
-    description: "Delicious savoury bites to make every moment extra tasty.",
-    image:
-      "https://images.unsplash.com/photo-1547592180-85f173990554?w=900&q=85",
-  },
-];
+type Category = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  image_url: string | null;
+  sort_order: number;
+};
 
-const features = [
-  [
-    "01",
-    "Made with Love",
-    "Every creation is prepared with care and attention.",
-  ],
-  [
-    "02",
-    "Beautiful Creations",
-    "Thoughtful details that make every moment special.",
-  ],
-  ["03", "Memorable Flavours", "Delightful tastes worth coming back for."],
-];
+function whatsappLink(message: string) {
+  return `https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`;
+}
 
 function Photo({
   src,
   alt,
-  className,
+  className = "object-cover",
+  sizes = "(max-width: 768px) 100vw, 50vw",
 }: {
   src: string;
   alt: string;
   className?: string;
+  sizes?: string;
 }) {
   return (
     <Image
@@ -62,565 +47,521 @@ function Photo({
       alt={alt}
       fill
       unoptimized
-      sizes="(max-width: 768px) 100vw, 50vw"
-      className={className || "object-cover"}
+      sizes={sizes}
+      className={className}
     />
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const supabase = await createClient();
+  const now = new Date().toISOString();
+
+  const [
+    { data: categoryRows, error: categoriesError },
+    { data: productRows, error: productsError },
+    { data: offerRows },
+  ] = await Promise.all([
+    supabase
+      .from("categories")
+      .select("id, name, slug, description, image_url, sort_order")
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("products")
+      .select(
+        "id, name, slug, description, price, pricing_mode, image_url, category_id, is_available, is_active, is_featured",
+      )
+      .eq("is_active", true)
+      .eq("is_available", true)
+      .order("is_featured", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("offers")
+      .select(
+        "id, title, slug, subtitle, description, campaign_name, offer_type, starts_at, ends_at, banner_image_url, mobile_banner_image_url, terms_conditions, priority, show_on_homepage",
+      )
+      .eq("status", "published")
+      .or(`starts_at.is.null,starts_at.lte.${now}`)
+      .or(`ends_at.is.null,ends_at.gte.${now}`)
+      .order("priority", { ascending: false }),
+  ]);
+
+  const categories = (categoryRows ?? []) as Category[];
+  const activeCategoryIds = new Set(categories.map((category) => category.id));
+  const products = ((productRows ?? []) as HomeProduct[]).filter(
+    (product) =>
+      product.category_id === null ||
+      activeCategoryIds.has(product.category_id),
+  );
+  const productIds = products.map((product) => product.id);
+  const allActiveOffers = (offerRows ?? []) as (HomeOffer & {
+    show_on_homepage: boolean;
+  })[];
+  const homepageOffers: HomeOffer[] = allActiveOffers.filter(
+    (offer) => offer.show_on_homepage,
+  );
+  const activeOfferIds = allActiveOffers.map((offer) => offer.id);
+
+  let productTiers: HomeProductTier[] = [];
+  if (productIds.length) {
+    const { data } = await supabase
+      .from("product_price_tiers")
+      .select("id, product_id, label, weight_grams, price, sort_order")
+      .in("product_id", productIds)
+      .order("sort_order", { ascending: true });
+    productTiers = (data ?? []) as HomeProductTier[];
+  }
+
+  let offerItems: HomeOfferItem[] = [];
+  if (activeOfferIds.length) {
+    const { data } = await supabase
+      .from("offer_items")
+      .select(
+        "id, offer_id, product_id, category_id, discount_type, discount_value",
+      )
+      .in("offer_id", activeOfferIds);
+    offerItems = (data ?? []) as HomeOfferItem[];
+  }
+
+  let offerTiers: HomeOfferTier[] = [];
+  const offerItemIds = offerItems.map((item) => item.id);
+  if (offerItemIds.length) {
+    const { data } = await supabase
+      .from("offer_price_tiers")
+      .select(
+        "offer_item_id, label, weight_grams, original_price, offer_price, sort_order",
+      )
+      .in("offer_item_id", offerItemIds)
+      .order("sort_order", { ascending: true });
+    offerTiers = (data ?? []) as HomeOfferTier[];
+  }
+
+  const featuredProducts = products.filter((product) => product.is_featured);
+  const displayedProducts = (
+    featuredProducts.length ? featuredProducts : products
+  ).slice(0, 4);
+
   return (
-    <main className="min-h-screen overflow-hidden bg-[#fffaf7] text-[#493b37]">
-      {/* ANNOUNCEMENT BAR */}
-      <div className="bg-[#493b37] px-4 py-3 text-center">
-        <p className="text-[9px] tracking-[0.2em] text-[#e6c9c4] sm:text-[10px]">
-          ✦ OUR NEXT-LEVEL OFFICIAL WEBSITE IS COMING SOON ✦
-        </p>
-      </div>
+    <main className="vl-home overflow-hidden bg-[#fbf6f1] text-[#493832]">
+      <style>{`
+        .vl-home { --vl-rose:#d9aeb0; --vl-blush:#f2dfdc; --vl-cream:#fbf6f1; --vl-ink:#493832; --vl-gold:#b99a68; }
+        .vl-home .vl-serif { font-family: Georgia, 'Times New Roman', serif; }
+        .vl-home .vl-kicker { letter-spacing:.28em; font-size:9px; font-weight:600; }
+        .vl-home .vl-button { display:inline-flex; align-items:center; justify-content:center; gap:14px; min-height:48px; padding:0 23px; border-radius:999px; background:#59443d; color:#fffaf4; font-size:9px; letter-spacing:.17em; transition:all .3s ease; }
+        .vl-home .vl-button:hover { background:#b99a68; transform:translateY(-2px); }
+        .vl-home .vl-button-light { background:#fffaf5; color:#59443d; border:1px solid #e5d5ca; }
+        .vl-home .vl-button-light:hover { background:#59443d; color:#fffaf4; }
+        .vl-home .vl-image-zoom img { transition:transform .8s cubic-bezier(.2,.7,.2,1); }
+        .vl-home .vl-image-zoom:hover img { transform:scale(1.055); }
+        .vl-home .vl-card { transition:transform .35s ease, box-shadow .35s ease; }
+        .vl-home .vl-card:hover { transform:translateY(-6px); box-shadow:0 24px 55px rgba(83,58,48,.12); }
+        .vl-home .vl-marquee { animation:vl-marquee 32s linear infinite; }
+        @keyframes vl-marquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+        @keyframes vl-float { 0%,100% { transform:translateY(0) rotate(-5deg); } 50% { transform:translateY(-12px) rotate(-2deg); } }
+        @keyframes vl-food-drift { 0%,100% { transform:translate3d(0,0,0) rotate(-7deg); } 50% { transform:translate3d(0,-15px,0) rotate(5deg); } }
+        .vl-home .vl-food-drift { display:block; animation:vl-food-drift 8s ease-in-out infinite; filter:saturate(.55); }
+        .vl-home .vl-float { animation:vl-float 7s ease-in-out infinite; }
+        @media (prefers-reduced-motion:reduce) { .vl-home *, .vl-home *::before, .vl-home *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; transition-duration:.01ms !important; } }
+      `}</style>
 
-      {/* HEADER */}
-      <header className="sticky top-0 z-50 border-b border-[#eadbd5] bg-[#fffaf7]/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3 sm:px-8">
-          <a href="#home" aria-label="Ve' Lora Home">
-            <Image
-              src="/images/Seconder.png"
-              alt="Ve' Lora Bakery & Patisserie"
-              width={220}
-              height={90}
-              priority
-              className="h-auto w-[145px] object-contain sm:w-[180px]"
-            />
-          </a>
-
-          <nav className="hidden items-center gap-7 text-[10px] tracking-[0.16em] text-[#806b62] lg:flex">
-            <a href="#home" className="hover:text-[#c6a46a]">
-              HOME
-            </a>
-            <a href="#about" className="hover:text-[#c6a46a]">
-              OUR STORY
-            </a>
-            <a href="#collections" className="hover:text-[#c6a46a]">
-              COLLECTIONS
-            </a>
-            <a href="#contact" className="hover:text-[#c6a46a]">
-              CONTACT
-            </a>
-          </nav>
-
-          <a
-            href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Hello Ve' Lora! I'd like to make an enquiry.")}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-full bg-[#806b62] px-5 py-3 text-[9px] tracking-[0.14em] text-white transition hover:bg-[#c6a46a]"
-          >
-            ORDER ON WHATSAPP
-          </a>
-        </div>
-      </header>
-
-      {/* HERO */}
-      <section id="home" className="relative overflow-hidden bg-[#f8eeeb]">
-        <div className="mx-auto grid min-h-[570px] max-w-7xl items-center gap-10 px-6 py-14 md:grid-cols-2 lg:px-10">
-          <div className="order-2 text-center md:order-1 md:text-left">
-            <p className="mb-5 text-[10px] tracking-[0.35em] text-[#aa896c]">
-              BAKERY & PATISSERIE
+      {/* EDITORIAL HERO */}
+      <section
+        id="home"
+        className="relative isolate min-h-[680px] overflow-hidden bg-[#f0dfdc] lg:min-h-[760px]"
+      >
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_15%_15%,rgba(255,255,255,.85),transparent_42%),linear-gradient(115deg,#f8eeea_0%,#eedbd8_48%,#e5c8c5_100%)]" />
+        <div className="absolute -left-28 top-24 -z-10 h-72 w-72 rounded-full border border-white/60" />
+        <div className="absolute -left-16 top-36 -z-10 h-52 w-52 rounded-full border border-white/50" />
+        <div className="mx-auto grid min-h-[680px] max-w-[1440px] items-center gap-8 px-5 pb-16 pt-14 sm:px-10 lg:min-h-[760px] lg:grid-cols-[.88fr_1.12fr] lg:gap-4 lg:px-16 lg:py-16">
+          <div className="relative z-10 order-2 max-w-[570px] text-center lg:order-1 lg:text-left">
+            <div className="mb-7 inline-flex items-center gap-3 rounded-full border border-[#c6a77b]/50 bg-white/45 px-4 py-2 backdrop-blur-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#b99a68]" />
+              <span className="vl-kicker text-[#8d7162]">
+                BAKERY & PATISSERIE · THAMBUTTHEGAMA
+              </span>
+            </div>
+            <p className="vl-kicker mb-5 text-[#9b7a69]">
+              A LITTLE BEAUTY IN EVERY BITE
             </p>
-
-            <h1 className="font-serif text-5xl leading-[1.12] text-[#795d58] sm:text-6xl lg:text-7xl">
-              A World of
-              <span className="mt-2 block italic text-[#bd9295]">
-                Taste & Delight.
+            <h1 className="vl-serif text-[clamp(3.5rem,7vw,6.8rem)] leading-[.92] tracking-[-.055em] text-[#654b45]">
+              Made to be
+              <span className="mt-3 block italic text-[#b27f83]">
+                remembered.
               </span>
             </h1>
-
-            <div className="gold-divider my-7 md:mx-0" />
-
-            <p className="mx-auto max-w-md text-sm leading-8 text-[#927c73] md:mx-0">
-              Discover delightful creations, beautiful cakes and irresistible
-              treats. Thoughtfully made to bring a little more sweetness to
-              life's special moments.
+            <p className="mx-auto mt-8 max-w-[430px] text-sm leading-8 text-[#806b62] lg:mx-0 lg:text-[15px]">
+              Beautiful cakes, delicate pastries and little moments of delight —
+              thoughtfully created for celebrations, sharing and everything in
+              between.
             </p>
-
-            <div className="mt-8 flex flex-wrap justify-center gap-3 md:justify-start">
-              <a href="#collections" className="luxury-button">
-                EXPLORE COLLECTIONS
+            <div className="mt-9 flex flex-wrap justify-center gap-3 lg:justify-start">
+              <a href="#collections" className="vl-button">
+                DISCOVER THE COLLECTION <span>↗</span>
               </a>
-
               <a
-                href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Hello Ve' Lora! I'd like to place an order.")}`}
+                href={whatsappLink(
+                  "Hello Ve' Lora! I'd like to place an order.",
+                )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center rounded-full bg-[#806b62] px-6 py-4 text-[10px] tracking-widest text-white hover:bg-[#c6a46a]"
+                className="vl-button vl-button-light"
               >
-                ORDER NOW
+                ORDER / ENQUIRE
               </a>
             </div>
-
-            <div className="mt-10 flex justify-center gap-8 md:justify-start">
-              <div>
-                <p className="font-serif text-2xl text-[#a98279]">Love</p>
-                <p className="mt-1 text-[9px] tracking-widest text-[#927c73]">
-                  IN EVERY CREATION
-                </p>
-              </div>
-
-              <div className="h-10 w-px bg-[#ddc7bf]" />
-
-              <div>
-                <p className="font-serif text-2xl text-[#a98279]">Delight</p>
-                <p className="mt-1 text-[9px] tracking-widest text-[#927c73]">
-                  IN EVERY BITE
-                </p>
-              </div>
+            <div className="mt-12 flex items-center justify-center gap-5 lg:justify-start">
+              <div className="h-px w-12 bg-[#b99a68]" />
+              <p className="vl-serif text-lg italic text-[#927367]">
+                A World of Taste & Delight.
+              </p>
             </div>
           </div>
-
-          <div className="relative order-1 mx-auto w-full max-w-[480px] md:order-2">
-            <div className="relative h-[370px] overflow-hidden rounded-[48%_48%_15px_15px] border-[7px] border-white shadow-xl sm:h-[470px]">
-              <Photo
-                src="https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=1100&q=90"
-                alt="Beautiful celebration cake"
-              />
-            </div>
-
-            <div className="absolute -bottom-5 -left-2 rounded-2xl bg-white px-5 py-4 shadow-lg sm:-left-7">
-              <p className="font-serif text-xl italic text-[#a98279]">
-                Made with love
-              </p>
-              <p className="mt-1 text-[9px] tracking-widest text-[#927c73]">
-                ALWAYS & FOREVER
-              </p>
-            </div>
-
-            <div className="absolute -right-2 top-6 rounded-full border-4 border-white bg-white p-2 shadow-lg sm:-right-5">
-              <Image
-                src="/images/Removal-397.png"
-                alt="Ve' Lora emblem"
-                width={70}
-                height={70}
-                className="h-[65px] w-[65px] object-contain"
-              />
+          <div className="relative order-1 mx-auto w-full max-w-[680px] lg:order-2 lg:ml-auto">
+            <div className="relative mx-auto aspect-[.94] w-[min(82vw,560px)] sm:w-[min(70vw,590px)] lg:mr-0 lg:w-full">
+              <div className="absolute inset-[4%] rotate-[5deg] rounded-[48%_48%_8px_8px] border border-white/80" />
+              <div className="vl-image-zoom absolute inset-[1%_7%_5%_1%] overflow-hidden rounded-[48%_48%_7px_7px] border-[9px] border-[#fffaf5] shadow-[0_35px_80px_rgba(83,58,48,.2)]">
+                <Photo
+                  src={heroImage}
+                  alt="Elegant celebration cake"
+                  sizes="(max-width: 768px) 90vw, 55vw"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#4b3028]/20 via-transparent to-white/10" />
+              </div>
+              <div className="vl-float absolute -bottom-1 right-0 flex h-28 w-28 items-center justify-center rounded-full border-[5px] border-[#fffaf5] bg-[#fffaf5] p-3 shadow-xl sm:right-1 sm:h-36 sm:w-36">
+                <Image
+                  src="/images/Removal-397.png"
+                  alt="Ve' Lora official emblem"
+                  width={150}
+                  height={150}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div className="absolute -left-2 bottom-[16%] rounded-full border border-white/80 bg-[#fffaf2]/90 px-5 py-3 shadow-lg backdrop-blur-md sm:-left-10">
+                <p className="vl-serif text-xl italic text-[#956f70]">
+                  Sweeten
+                </p>
+                <p className="vl-kicker mt-1 text-[8px] text-[#9b8173]">
+                  YOUR EVERY MOMENT
+                </p>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* BRAND STRIP */}
-      <section className="border-y border-[#eadbd5] bg-[#fffaf2] px-5 py-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-10 gap-y-4 text-center">
-          {[
-            "BEAUTIFULLY CRAFTED",
-            "MADE WITH LOVE",
-            "SWEETEN YOUR MOMENTS",
-            "A WORLD OF DELIGHT",
-          ].map((item) => (
-            <p
-              key={item}
-              className="text-[9px] tracking-[0.18em] text-[#987d70]"
-            >
-              <span className="mr-2 text-[#c6a46a]">✦</span>
-              {item}
-            </p>
+      {/* BRAND TICKER */}
+      <div className="overflow-hidden border-y border-[#e8d9ce] bg-[#fbf6f1] py-5">
+        <div className="vl-marquee flex w-max items-center gap-8 whitespace-nowrap text-[#967b6b]">
+          {[0, 1].map((copy) => (
+            <div key={copy} className="flex items-center gap-8">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <span key={index} className="flex items-center gap-8">
+                  <span className="vl-serif text-lg italic">
+                    Beautifully made
+                  </span>
+                  <span className="text-[#c2a16e]">✦</span>
+                  <span className="vl-kicker">MADE FOR YOUR MOMENTS</span>
+                  <span className="text-[#c2a16e]">✦</span>
+                  <span className="vl-serif text-lg italic">
+                    A little more delightful
+                  </span>
+                  <span className="text-[#c2a16e]">✧</span>
+                </span>
+              ))}
+            </div>
           ))}
         </div>
-      </section>
+      </div>
 
-      {/* COLLECTIONS */}
-      <section id="collections" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      {/* COLLECTIONS: every card navigates directly to its collection */}
+      <section id="collections" className="px-5 py-20 sm:px-10 sm:py-28">
+        <div className="mx-auto max-w-[1320px]">
+          <div className="mb-12 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div>
-              <p className="mb-3 text-[10px] tracking-[0.3em] text-[#b49470]">
-                A TASTE OF HAPPINESS
+              <p className="vl-kicker mb-4 text-[#b09167]">
+                FIND YOUR LITTLE FAVOURITE
               </p>
-              <h2 className="font-serif text-4xl text-[#795d58] sm:text-5xl">
-                Explore Our Collections
+              <h2 className="vl-serif text-4xl leading-tight tracking-[-.035em] text-[#604943] sm:text-6xl">
+                A collection of{" "}
+                <span className="italic text-[#b27f83]">delights.</span>
               </h2>
             </div>
-
-            <p className="max-w-sm text-sm leading-7 text-[#927c73]">
-              From beautiful celebration cakes to delightful everyday treats,
-              discover something to fall in love with.
+            <p className="max-w-sm text-sm leading-7 text-[#8c776c]">
+              From celebration centrepieces to everyday treats, explore the
+              world of Ve’ Lora.
             </p>
           </div>
-
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {collections.map((item) => (
-              <article
-                key={item.number}
-                className="luxury-hover group overflow-hidden rounded-2xl border border-[#eadbd5] bg-white"
-              >
-                <div className="relative h-[230px] overflow-hidden bg-[#f5e5e3]">
-                  <Photo src={item.image} alt={item.title} />
-
-                  <span className="absolute left-4 top-4 rounded-full bg-[#fffaf2]/90 px-3 py-1.5 text-[9px] tracking-widest text-[#927c73]">
-                    {item.number}
-                  </span>
-                </div>
-
-                <div className="p-5">
-                  <h3 className="font-serif text-2xl text-[#795d58]">
-                    {item.title}
-                  </h3>
-
-                  <p className="mt-3 text-xs leading-6 text-[#927c73]">
-                    {item.description}
-                  </p>
-
-                  <a
-                    href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(`Hello Ve' Lora! I'm interested in ${item.title}.`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-5 inline-block text-[9px] tracking-[0.2em] text-[#a98279] hover:text-[#c6a46a]"
-                  >
-                    ENQUIRE NOW →
-                  </a>
-                </div>
-              </article>
-            ))}
-          </div>
+          {categoriesError ? (
+            <p className="rounded-3xl border border-[#eadbd5] bg-white p-8 text-center text-sm text-[#927c73]">
+              Our collections are temporarily unavailable. Please contact us on
+              WhatsApp.
+            </p>
+          ) : categories.length === 0 ? (
+            <p className="rounded-3xl border border-[#eadbd5] bg-white p-8 text-center text-sm text-[#927c73]">
+              Our collections are being prepared. Please check back soon.
+            </p>
+          ) : (
+            <div className="grid auto-rows-[230px] gap-4 sm:grid-cols-2 lg:auto-rows-[270px] lg:grid-cols-4">
+              {categories.slice(0, 4).map((category, index) => (
+                <Link
+                  key={category.id}
+                  href={`/collections/${category.slug}`}
+                  className={`vl-card vl-image-zoom group relative isolate overflow-hidden rounded-[5px] bg-[#eadbd5] ${index === 0 ? "sm:row-span-2 sm:min-h-[475px] lg:col-span-2 lg:row-span-2" : index === 3 ? "lg:col-span-2" : ""}`}
+                >
+                  {category.image_url ? (
+                    <Photo
+                      src={category.image_url}
+                      alt={category.name}
+                      sizes="(max-width: 768px) 100vw, 50vw"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center bg-[linear-gradient(135deg,#f4e3df,#dfc1bd)]">
+                      <span className="vl-serif text-4xl italic text-[#a77e7d]">
+                        Ve’ Lora
+                      </span>
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#34231f]/75 via-[#34231f]/5 to-transparent transition duration-500 group-hover:from-[#34231f]/85" />
+                  <div className="absolute inset-x-0 bottom-0 p-6 sm:p-7">
+                    <p className="vl-kicker mb-2 text-white/75">
+                      COLLECTION {String(index + 1).padStart(2, "0")}
+                    </p>
+                    <div className="flex items-end justify-between gap-3">
+                      <div>
+                        <h3 className="vl-serif text-2xl text-white sm:text-3xl">
+                          {category.name}
+                        </h3>
+                        {category.description && (
+                          <p className="mt-2 line-clamp-2 max-w-sm text-xs leading-5 text-white/75">
+                            {category.description}
+                          </p>
+                        )}
+                      </div>
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/70 text-xl text-white transition group-hover:rotate-45 group-hover:bg-white group-hover:text-[#604943]">
+                        ↗
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+          {categories.length > 4 && (
+            <div className="mt-8 text-center">
+              <Link href="/collections" className="vl-button vl-button-light">
+                VIEW ALL COLLECTIONS <span>↗</span>
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* ABOUT */}
-      <section id="about" className="bg-[#f8eeeb] px-5 py-20 sm:px-8">
-        <div className="mx-auto grid max-w-7xl items-center gap-10 md:grid-cols-2">
-          <div className="relative mx-auto w-full max-w-[470px]">
-            <div className="absolute -left-3 -top-3 h-full w-full rounded-2xl border border-[#c6a46a]/50" />
+      {/* SINGLE OFFER SPOTLIGHT: centered, details in a modal */}
+      <HomepageOfferSpotlight
+        offers={homepageOffers}
+        products={products}
+        offerItems={offerItems}
+        offerTiers={offerTiers}
+        productTiers={productTiers}
+      />
 
-            <div className="relative h-[340px] overflow-hidden rounded-2xl sm:h-[420px]">
+      {/* FEATURED CREATIONS: current offers are automatically highlighted; click for quick view */}
+      <section
+        id="products"
+        className="bg-[#f1e5df] px-5 py-20 sm:px-10 sm:py-28"
+      >
+        <div className="mx-auto max-w-[1320px]">
+          <div className="mb-12 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="vl-kicker mb-4 text-[#a78760]">
+                FRESH FROM OUR KITCHEN
+              </p>
+              <h2 className="vl-serif text-4xl tracking-[-.035em] text-[#604943] sm:text-6xl">
+                The art of{" "}
+                <span className="italic text-[#b27f83]">something sweet.</span>
+              </h2>
+            </div>
+            <Link
+              href="/products"
+              className="inline-flex items-center gap-3 text-[9px] font-semibold tracking-[.18em] text-[#795e54] transition hover:text-[#b27f83]"
+            >
+              DISCOVER ALL CREATIONS <span className="text-lg">↗</span>
+            </Link>
+          </div>
+          {productsError ? (
+            <p className="rounded-3xl border border-[#eadbd5] bg-white p-8 text-center text-sm text-[#927c73]">
+              Our product list is temporarily unavailable. Please contact us on
+              WhatsApp.
+            </p>
+          ) : displayedProducts.length === 0 ? (
+            <p className="rounded-3xl border border-[#eadbd5] bg-white p-8 text-center text-sm text-[#927c73]">
+              New creations are being added. Please check back soon.
+            </p>
+          ) : (
+            <HomepageProductShowcase
+              products={displayedProducts}
+              productTiers={productTiers}
+              offerItems={offerItems}
+              offers={allActiveOffers}
+              offerTiers={offerTiers}
+            />
+          )}
+        </div>
+      </section>
+
+      {/* BRAND STORY */}
+      <section id="about" className="px-5 py-24 sm:px-10 sm:py-32">
+        <div className="mx-auto grid max-w-[1200px] items-center gap-12 lg:grid-cols-[.95fr_1.05fr] lg:gap-24">
+          <div className="relative mx-auto w-full max-w-[520px]">
+            <div className="absolute -left-4 -top-4 h-full w-full border border-[#c4a477]" />
+            <div className="vl-image-zoom relative aspect-[.86] overflow-hidden bg-[#eadbd5]">
               <Photo
-                src="https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=1000&q=85"
-                alt="Fresh bakery pastries"
+                src={storyImage}
+                alt="Freshly baked pastries"
+                sizes="(max-width: 1024px) 90vw, 42vw"
               />
             </div>
+            <div className="absolute -bottom-7 -right-4 bg-[#f1e2dc] px-7 py-5 sm:-right-10">
+              <p className="vl-serif text-2xl italic text-[#9d7472]">
+                With love,
+              </p>
+              <p className="vl-kicker mt-2 text-[#806b62]">VE’ LORA</p>
+            </div>
           </div>
-
-          <div className="md:pl-8">
-            <p className="mb-4 text-[10px] tracking-[0.3em] text-[#b49470]">
-              A LITTLE ABOUT US
+          <div className="pt-4 lg:pt-0">
+            <p className="vl-kicker mb-5 text-[#b09167]">
+              MORE THAN A LITTLE SOMETHING SWEET
             </p>
-
-            <h2 className="font-serif text-4xl leading-tight text-[#795d58] sm:text-5xl">
-              Sweet Moments,
-              <span className="block italic text-[#bd9295]">
-                Beautiful Memories.
-              </span>
+            <h2 className="vl-serif text-5xl leading-[1.04] tracking-[-.04em] text-[#604943] sm:text-6xl">
+              Made for the moments{" "}
+              <span className="italic text-[#b27f83]">that matter.</span>
             </h2>
-
-            <div className="gold-divider my-7 md:mx-0" />
-
-            <p className="text-sm leading-8 text-[#927c73]">
-              At Ve' Lora, we believe that life's sweetest moments deserve
-              something special. Our world is filled with beautiful creations,
-              delightful flavours and thoughtful details.
+            <div className="my-8 h-px w-20 bg-[#b99a68]" />
+            <p className="max-w-lg text-sm leading-8 text-[#806b62]">
+              At Ve’ Lora, we believe the sweetest memories are often made
+              around the table. A celebration cake, a pastry shared over a
+              conversation, or a small treat just because — every creation is an
+              invitation to make an ordinary moment feel special.
             </p>
-
-            <p className="mt-4 text-sm leading-8 text-[#927c73]">
-              Whether you are celebrating a milestone, sharing a treat with
-              loved ones or simply making an ordinary day special, we want every
-              Ve' Lora experience to leave you with a smile.
+            <p className="mt-5 max-w-lg text-sm leading-8 text-[#806b62]">
+              Our world is not just about sweets. It is about beautiful bakery
+              and patisserie creations, thoughtful details and the joy of
+              sharing something lovely.
             </p>
-
-            <p className="mt-7 font-serif text-2xl italic text-[#a98279]">
-              With love, Ve' Lora.
-            </p>
+            <a
+              href={whatsappLink(
+                "Hello Ve' Lora! I'd love to know more about your creations.",
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-8 inline-flex items-center gap-4 border-b border-[#b99a68] pb-3 text-[9px] font-semibold tracking-[.18em] text-[#795e54] transition hover:gap-6"
+            >
+              GET TO KNOW VE’ LORA <span className="text-lg">→</span>
+            </a>
           </div>
         </div>
       </section>
 
-      {/* WHY VE LORA */}
-      <section id="why-us" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-12 text-center">
-            <p className="mb-3 text-[10px] tracking-[0.3em] text-[#b49470]">
-              THE LITTLE THINGS MATTER
-            </p>
-
-            <h2 className="font-serif text-4xl text-[#795d58] sm:text-5xl">
-              The Ve' Lora Difference
-            </h2>
-
-            <div className="gold-divider mt-6" />
-          </div>
-
-          <div className="grid gap-5 md:grid-cols-3">
-            {features.map(([number, title, description]) => (
-              <div
-                key={number}
-                className="luxury-hover rounded-2xl border border-[#eadbd5] bg-[#fffaf7] px-7 py-9 text-center"
-              >
-                <span className="font-serif text-3xl italic text-[#c6a46a]">
-                  {number}
-                </span>
-
-                <h3 className="mt-5 font-serif text-2xl text-[#795d58]">
-                  {title}
-                </h3>
-
-                <p className="mt-3 text-sm leading-7 text-[#927c73]">
-                  {description}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* SWEET LITTLE ANNOUNCEMENT */}
-      <section className="relative overflow-hidden bg-[#f8eeeb] px-5 py-16 sm:py-20">
-        <div className="absolute -left-20 -top-20 h-64 w-64 rounded-full bg-white/60 blur-3xl" />
-        <div className="absolute -bottom-20 -right-20 h-64 w-64 rounded-full bg-[#e8c9c8]/50 blur-3xl" />
-
-        <div className="relative mx-auto max-w-4xl rounded-[30px] border border-[#eadbd5] bg-[#fffaf7]/80 px-6 py-12 text-center shadow-sm sm:px-12 sm:py-16">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#e7d3c5] bg-white px-5 py-2">
-            <span className="text-[#c6a46a]">✦</span>
-            <span className="text-[9px] tracking-[0.2em] text-[#927c73]">
-              A LITTLE SOMETHING IS BAKING
-            </span>
-            <span className="text-[#c6a46a]">✦</span>
-          </div>
-
-          <p className="mb-4 text-[10px] tracking-[0.3em] text-[#b49470]">
-            OUR DIGITAL KITCHEN IS GETTING A MAKEOVER
-          </p>
-
-          <h2 className="font-serif text-4xl leading-tight text-[#795d58] sm:text-6xl">
-            Something
-            <span className="block italic text-[#bd9295]">
-              Delicious Is Brewing!
-            </span>
+      {/* BRAND PROMISE */}
+      <section className="relative overflow-hidden bg-[#604943] px-5 py-20 text-center text-[#fff8f0] sm:px-10 sm:py-28">
+        <div className="absolute -left-24 -top-24 h-80 w-80 rounded-full border border-white/10" />
+        <div className="absolute -right-20 -bottom-28 h-96 w-96 rounded-full border border-white/10" />
+        <div className="relative mx-auto max-w-4xl">
+          <p className="vl-kicker mb-6 text-[#d8bd91]">THE VE’ LORA FEELING</p>
+          <h2 className="vl-serif text-4xl leading-tight tracking-[-.03em] sm:text-6xl">
+            A little beauty.
+            <br />
+            <span className="italic text-[#e4bfc0]">A lasting memory.</span>
           </h2>
-
-          <div className="gold-divider my-7" />
-
-          <p className="mx-auto max-w-2xl text-sm leading-8 text-[#927c73] sm:text-base">
-            This is just a little taste of what's to come! We're busy baking up
-            a brand-new Ve' Lora online experience, filled with beautiful
-            creations, tempting collections and exciting new features.
+          <p className="mx-auto mt-7 max-w-xl text-sm leading-8 text-[#e8d8cf]">
+            For birthdays, celebrations, thoughtful gifts or a simple
+            treat-yourself day — let’s make your next moment deliciously
+            memorable.
           </p>
-
-          <p className="mt-5 font-serif text-xl italic text-[#a98279] sm:text-2xl">
-            Our brand-new official website is coming soon!
-          </p>
-
-          <div className="my-8 flex flex-wrap justify-center gap-3">
-            {[
-              "More Sweet Creations",
-              "Fresh New Features",
-              "A Whole Lot of Delight",
-            ].map((item) => (
-              <span
-                key={item}
-                className="rounded-full border border-[#eadbd5] bg-white px-4 py-2 text-[9px] tracking-wide text-[#927c73]"
-              >
-                ✧ {item}
-              </span>
-            ))}
-          </div>
-
           <a
-            href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Hello Ve' Lora! I'd love to know more.")}`}
+            href={whatsappLink("Hello Ve' Lora! I'd like to discuss an order.")}
             target="_blank"
             rel="noopener noreferrer"
-            className="luxury-button"
+            className="mt-9 inline-flex min-h-12 items-center gap-4 rounded-full bg-[#fff8f0] px-7 text-[9px] font-bold tracking-[.17em] !text-[#604943] transition-all duration-300 hover:-translate-y-1 hover:bg-[#e7c9c5] hover:!text-[#493832]"
           >
-            LET'S CHAT & SHARE SOME SWEETNESS
+            LET’S CREATE YOUR MOMENT
+            <span className="text-lg !text-[#604943]">↗</span>
           </a>
-
-          <p className="mt-7 text-[10px] tracking-wide text-[#a99489]">
-            Until then, stay sweet and stay connected! ♡
-          </p>
-
-          <div className="mt-5 text-xl tracking-[0.5em] text-[#c6a46a]">
-            ✦ ♡ ✦
-          </div>
         </div>
       </section>
 
       {/* CONTACT */}
-      <section id="contact" className="bg-[#fffaf2] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-7xl">
+      <section id="contact" className="px-5 py-20 sm:px-10 sm:py-28">
+        <div className="mx-auto max-w-[1200px]">
           <div className="mb-12 text-center">
-            <p className="mb-3 text-[10px] tracking-[0.3em] text-[#b49470]">
-              WE'D LOVE TO HEAR FROM YOU
-            </p>
-
-            <h2 className="font-serif text-4xl text-[#795d58] sm:text-5xl">
-              Let's Get in Touch
+            <p className="vl-kicker mb-4 text-[#b09167]">COME SAY HELLO</p>
+            <h2 className="vl-serif text-4xl text-[#604943] sm:text-5xl">
+              Let’s make something{" "}
+              <span className="italic text-[#b27f83]">delightful.</span>
             </h2>
-
-            <div className="gold-divider mt-6" />
           </div>
-
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid overflow-hidden border border-[#e7d8ce] bg-white sm:grid-cols-2 lg:grid-cols-4">
             <a
               href={`https://wa.me/${whatsapp}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="luxury-hover rounded-2xl border border-[#eadbd5] bg-white p-6 text-center"
+              className="border-b border-[#e7d8ce] p-7 text-center transition hover:bg-[#f4e7e2] sm:border-r lg:border-b-0"
             >
-              <span className="text-2xl">☏</span>
-              <h3 className="mt-3 font-serif text-xl text-[#795d58]">
+              <span className="vl-serif text-3xl text-[#b27f83]">01</span>
+              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">
                 WhatsApp
               </h3>
-              <p className="mt-2 text-xs text-[#927c73]">076 447 0582</p>
-              <p className="mt-3 text-[9px] tracking-widest text-[#a98279]">
-                CHAT WITH US →
-              </p>
+              <p className="mt-2 text-xs text-[#8c776c]">076 447 0582</p>
+              <p className="vl-kicker mt-5 text-[#a78760]">CHAT WITH US ↗</p>
             </a>
-
             <a
               href="tel:+94764470582"
-              className="luxury-hover rounded-2xl border border-[#eadbd5] bg-white p-6 text-center"
+              className="border-b border-[#e7d8ce] p-7 text-center transition hover:bg-[#f4e7e2] lg:border-b-0 lg:border-r"
             >
-              <span className="text-2xl">☎</span>
-              <h3 className="mt-3 font-serif text-xl text-[#795d58]">
-                Call Us
-              </h3>
-              <p className="mt-2 text-xs text-[#927c73]">076 447 0582</p>
-              <p className="mt-3 text-[9px] tracking-widest text-[#a98279]">
-                GIVE US A CALL →
-              </p>
+              <span className="vl-serif text-3xl text-[#b27f83]">02</span>
+              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">Call Us</h3>
+              <p className="mt-2 text-xs text-[#8c776c]">076 447 0582</p>
+              <p className="vl-kicker mt-5 text-[#a78760]">GIVE US A CALL ↗</p>
             </a>
-
             <a
               href="mailto:velorabakes.lk@gmail.com"
-              className="luxury-hover rounded-2xl border border-[#eadbd5] bg-white p-6 text-center"
+              className="border-b border-[#e7d8ce] p-7 text-center transition hover:bg-[#f4e7e2] sm:border-r sm:border-b-0 lg:border-r"
             >
-              <span className="text-2xl">✉</span>
-              <h3 className="mt-3 font-serif text-xl text-[#795d58]">Email</h3>
-              <p className="mt-2 break-all text-xs text-[#927c73]">
+              <span className="vl-serif text-3xl text-[#b27f83]">03</span>
+              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">Email</h3>
+              <p className="mt-2 break-all text-xs text-[#8c776c]">
                 velorabakes.lk@gmail.com
               </p>
-              <p className="mt-3 text-[9px] tracking-widest text-[#a98279]">
-                SEND AN EMAIL →
-              </p>
+              <p className="vl-kicker mt-5 text-[#a78760]">WRITE TO US ↗</p>
             </a>
-
             <a
               href="https://www.google.com/maps/search/?api=1&query=No.203%2C+1st+Lane%2C+Nallacchiya%2C+Thambutthegama%2C+Sri+Lanka"
               target="_blank"
               rel="noopener noreferrer"
-              className="luxury-hover rounded-2xl border border-[#eadbd5] bg-white p-6 text-center"
+              className="p-7 text-center transition hover:bg-[#f4e7e2]"
             >
-              <span className="text-2xl">⌖</span>
-              <h3 className="mt-3 font-serif text-xl text-[#795d58]">
+              <span className="vl-serif text-3xl text-[#b27f83]">04</span>
+              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">
                 Visit Us
               </h3>
-              <p className="mt-2 text-xs leading-6 text-[#927c73]">
+              <p className="mt-2 text-xs leading-6 text-[#8c776c]">
                 No.203, 1st Lane, Nallacchiya, Thambutthegama
               </p>
-              <p className="mt-3 text-[9px] tracking-widest text-[#a98279]">
-                GET DIRECTIONS →
-              </p>
+              <p className="vl-kicker mt-5 text-[#a78760]">GET DIRECTIONS ↗</p>
             </a>
-          </div>
-
-          <div className="mt-10 rounded-2xl bg-[#f8eeeb] p-7 text-center">
-            <h3 className="font-serif text-2xl text-[#795d58]">
-              Follow Our Sweet Journey
-            </h3>
-
-            <p className="mt-3 text-sm text-[#927c73]">
-              Find Ve' Lora Bakes on Facebook and Instagram.
-            </p>
-
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <a
-                href="https://www.facebook.com/search/top?q=Ve%27%20Lora%20Bakes"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-full border border-[#c6a46a] px-6 py-3 text-[10px] tracking-widest text-[#806b62] hover:bg-[#c6a46a] hover:text-white"
-              >
-                FACEBOOK
-              </a>
-
-              <a
-                href="https://www.instagram.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-full border border-[#c6a46a] px-6 py-3 text-[10px] tracking-widest text-[#806b62] hover:bg-[#c6a46a] hover:text-white"
-              >
-                INSTAGRAM
-              </a>
-            </div>
-
-            <p className="mt-4 text-xs text-[#927c73]">
-              Facebook / Instagram name: Ve' Lora Bakes
-            </p>
           </div>
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer className="bg-[#493b37] px-5 pb-8 pt-14 text-[#fffaf2]">
-        <div className="mx-auto grid max-w-7xl gap-10 border-b border-white/15 pb-10 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <Image
-              src="/images/Seconder.png"
-              alt="Ve' Lora Bakery & Patisserie"
-              width={220}
-              height={90}
-              className="mb-5 h-auto w-[180px] object-contain"
-            />
-
-            <p className="font-serif text-xl italic text-[#e6c9c4]">
-              A World of Taste & Delight.
-            </p>
-
-            <p className="mt-4 max-w-sm text-xs leading-7 text-[#d7c4bc]">
-              Beautiful creations, delightful flavours and sweet moments, made
-              with love.
-            </p>
-          </div>
-
-          <div>
-            <h3 className="mb-5 text-[10px] tracking-[0.2em] text-[#e6c9c4]">
-              QUICK LINKS
-            </h3>
-
-            <div className="flex flex-col gap-3 text-xs text-[#d7c4bc]">
-              <a href="#home">Home</a>
-              <a href="#about">Our Story</a>
-              <a href="#collections">Collections</a>
-              <a href="#contact">Contact</a>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="mb-5 text-[10px] tracking-[0.2em] text-[#e6c9c4]">
-              CONTACT DETAILS
-            </h3>
-
-            <div className="flex flex-col gap-3 text-xs leading-6 text-[#d7c4bc]">
-              <a href="tel:+94764470582">076 447 0582</a>
-              <a href="mailto:velorabakes.lk@gmail.com">
-                velorabakes.lk@gmail.com
-              </a>
-              <p>No.203, 1st Lane, Nallacchiya, Thambutthegama.</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 pt-7 text-center sm:flex-row">
-          <p className="text-[10px] text-[#d7c4bc]">
-            © 2026 Ve' Lora. All Rights Reserved.
-          </p>
-
-          <p className="text-[9px] tracking-[0.18em] text-[#e6c9c4]">
-            BAKERY & PATISSERIE · MADE WITH LOVE
-          </p>
-        </div>
-      </footer>
-
-      {/* FLOATING WHATSAPP BUTTON */}
+      {/* FLOATING WHATSAPP */}
       <a
-        href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Hello Ve' Lora! I'd like to make an enquiry.")}`}
+        href={whatsappLink("Hello Ve' Lora! I'd like to make an enquiry.")}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat with Ve' Lora on WhatsApp"
-        className="fixed bottom-5 right-5 z-[100] flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-white shadow-xl transition hover:-translate-y-1 hover:bg-[#1fb85a] sm:bottom-7 sm:right-7"
+        className="fixed bottom-5 right-5 z-[100] flex items-center gap-2 rounded-full bg-[#287b55] px-4 py-3 text-white shadow-[0_12px_35px_rgba(40,123,85,.28)] transition hover:-translate-y-1 hover:bg-[#206b49] sm:bottom-7 sm:right-7"
       >
         <svg
           viewBox="0 0 32 32"
@@ -630,7 +571,6 @@ export default function Home() {
         >
           <path d="M16 .5A15.5 15.5 0 0 0 2.7 24l-2 7.2 7.4-1.9A15.5 15.5 0 1 0 16 .5Zm0 28.2a12.6 12.6 0 0 1-6.4-1.7l-.5-.3-4.4 1.1 1.2-4.3-.3-.5A12.7 12.7 0 1 1 16 28.7Zm7-9.5c-.4-.2-2.1-1-2.4-1.1-.3-.1-.6-.2-.8.2-.3.4-.9 1.1-1.1 1.3-.2.2-.4.3-.8.1-.4-.2-1.5-.6-2.9-1.8-1.1-1-1.8-2.1-2-2.5-.2-.4 0-.6.2-.8l.6-.7.4-.6c.1-.2.1-.5 0-.7l-1.1-2.7c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.7.1-1 .5-.4.4-1.3 1.3-1.3 3.1s1.3 3.5 1.5 3.8c.2.2 2.6 4 6.3 5.6 3.7 1.5 3.7 1 4.4.9.7-.1 2.1-.9 2.4-1.8.3-.9.3-1.7.2-1.8-.1-.2-.3-.3-.7-.5Z" />
         </svg>
-
         <span className="text-[10px] font-semibold tracking-wider">
           WHATSAPP
         </span>
