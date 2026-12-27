@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ToastProvider } from "./components/toast-provider";
 import SiteChrome from "./components/site-chrome";
+import Snowfall from "./components/snowfall";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       >
         <ToastProvider>
           <SiteChrome>{children}</SiteChrome>
+          <Snowfall />
         </ToastProvider>
       </body>
     </html>
