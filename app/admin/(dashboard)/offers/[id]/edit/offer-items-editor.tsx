@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
 export type OfferCategory = {
   id: string;
@@ -24,6 +25,7 @@ export type OfferPriceTier = {
   original_price: number | null;
   offer_price: number;
   sort_order: number;
+  original_price_locked?: boolean;
 };
 
 export type OfferItemData = {
@@ -52,6 +54,8 @@ export default function OfferItemsEditor({
 }: Props) {
   const [items, setItems] = useState<OfferItemData[]>(initialItems);
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [loadingProductId, setLoadingProductId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
 
   const availableProducts = products.filter(
     (product) =>
@@ -65,20 +69,57 @@ export default function OfferItemsEditor({
     onChange(nextItems);
   }
 
-  function addProduct(productId: string) {
-    if (!productId || items.some((item) => item.product_id === productId)) {
+  async function addProduct(productId: string) {
+    if (
+      !productId ||
+      items.some((item) => item.product_id === productId) ||
+      loadingProductId
+    ) {
       return;
     }
 
-    updateItems([
-      ...items,
-      {
-        product_id: productId,
-        discount_type: null,
-        discount_value: null,
-        tiers: [],
-      },
-    ]);
+    setLoadError("");
+    setLoadingProductId(productId);
+
+    try {
+      const supabase = createClient();
+
+      const { data: productTiers, error } = await supabase
+        .from("product_price_tiers")
+        .select("id, label, weight_grams, price, sort_order")
+        .eq("product_id", productId)
+        .order("sort_order", { ascending: true });
+
+      if (error) {
+        throw error;
+      }
+
+      const importedTiers: OfferPriceTier[] = (productTiers ?? []).map(
+        (tier, index) => ({
+          label: tier.label,
+          weight_grams: tier.weight_grams,
+          original_price: Number(tier.price),
+          offer_price: Number(tier.price),
+          sort_order: index,
+          original_price_locked: true,
+        }),
+      );
+
+      updateItems([
+        ...items,
+        {
+          product_id: productId,
+          discount_type: null,
+          discount_value: null,
+          tiers: importedTiers,
+        },
+      ]);
+    } catch (error) {
+      console.error("Failed to load product pricing tiers:", error);
+      setLoadError("Could not load product pricing tiers. Please try again.");
+    } finally {
+      setLoadingProductId(null);
+    }
   }
 
   function removeProduct(productId: string) {
@@ -99,6 +140,7 @@ export default function OfferItemsEditor({
                   original_price: null,
                   offer_price: 0,
                   sort_order: item.tiers.length,
+                  original_price_locked: false,
                 },
               ],
             }
@@ -205,6 +247,7 @@ export default function OfferItemsEditor({
             className={inputClass}
           >
             <option value="all">All Categories</option>
+
             {categories
               .filter((category) => category.is_active)
               .map((category) => (
@@ -222,10 +265,18 @@ export default function OfferItemsEditor({
 
           <select
             value=""
-            onChange={(event) => addProduct(event.target.value)}
+            disabled={loadingProductId !== null}
+            onChange={(event) => {
+              void addProduct(event.target.value);
+            }}
             className={inputClass}
           >
-            <option value="">Choose a product to add</option>
+            <option value="">
+              {loadingProductId
+                ? "Loading product..."
+                : "Choose a product to add"}
+            </option>
+
             {availableProducts
               .filter(
                 (product) =>
@@ -237,6 +288,16 @@ export default function OfferItemsEditor({
                 </option>
               ))}
           </select>
+
+          {loadingProductId && (
+            <p className="mt-2 text-xs text-[#b96f7f]">
+              Loading product pricing tiers...
+            </p>
+          )}
+
+          {loadError && (
+            <p className="mt-2 text-xs text-red-600">{loadError}</p>
+          )}
         </div>
       </div>
 
@@ -267,9 +328,11 @@ export default function OfferItemsEditor({
                     <p className="text-xs font-semibold uppercase tracking-wider text-[#b58b78]">
                       Product {itemIndex + 1}
                     </p>
+
                     <h3 className="mt-1 text-base font-semibold text-[#49372f]">
                       {product?.name ?? "Unavailable product"}
                     </h3>
+
                     <p className="mt-1 text-xs text-[#a28d83]">
                       Regular product price: Rs.{" "}
                       {Number(product?.price ?? 0).toLocaleString()}
@@ -290,6 +353,7 @@ export default function OfferItemsEditor({
                     <label className="mb-2 block text-xs font-semibold text-[#70594e]">
                       Discount Type
                     </label>
+
                     <select
                       value={item.discount_type ?? ""}
                       onChange={(event) =>
@@ -312,6 +376,7 @@ export default function OfferItemsEditor({
                     <label className="mb-2 block text-xs font-semibold text-[#70594e]">
                       Discount Value
                     </label>
+
                     <input
                       type="number"
                       min="0"
@@ -336,8 +401,10 @@ export default function OfferItemsEditor({
                       <h4 className="text-sm font-semibold text-[#49372f]">
                         Pricing Tiers
                       </h4>
+
                       <p className="mt-1 text-xs text-[#a28d83]">
-                        Add different weights, sizes and prices.
+                        Product variations are loaded automatically. You can
+                        edit offer prices, remove tiers or add custom tiers.
                       </p>
                     </div>
 
@@ -377,6 +444,7 @@ export default function OfferItemsEditor({
                             <label className="mb-1.5 block text-xs font-medium text-[#80675d]">
                               Label
                             </label>
+
                             <input
                               value={tier.label}
                               onChange={(event) =>
@@ -396,6 +464,7 @@ export default function OfferItemsEditor({
                             <label className="mb-1.5 block text-xs font-medium text-[#80675d]">
                               Weight (grams)
                             </label>
+
                             <input
                               type="number"
                               min="1"
@@ -417,11 +486,16 @@ export default function OfferItemsEditor({
                             <label className="mb-1.5 block text-xs font-medium text-[#80675d]">
                               Original Price (Rs.)
                             </label>
+
                             <input
                               type="number"
                               min="0"
                               step="0.01"
                               value={tier.original_price ?? ""}
+                              readOnly={
+                                tier.original_price_locked === true ||
+                                Boolean(tier.id)
+                              }
                               onChange={(event) =>
                                 updateTier(
                                   item.product_id,
@@ -431,14 +505,25 @@ export default function OfferItemsEditor({
                                 )
                               }
                               placeholder="1500"
-                              className={inputClass}
+                              className={`${inputClass} ${
+                                tier.original_price_locked || tier.id
+                                  ? "cursor-not-allowed bg-[#f8f3f0]"
+                                  : ""
+                              }`}
                             />
+
+                            {tier.original_price_locked && (
+                              <p className="mt-1 text-[10px] text-[#a28d83]">
+                                Original product price
+                              </p>
+                            )}
                           </div>
 
                           <div>
                             <label className="mb-1.5 block text-xs font-medium text-[#80675d]">
                               Offer Price (Rs.)
                             </label>
+
                             <input
                               type="number"
                               min="0"
@@ -476,6 +561,7 @@ export default function OfferItemsEditor({
         <p className="text-sm font-semibold text-[#70594e]">
           {items.length} product{items.length === 1 ? "" : "s"} selected
         </p>
+
         <p className="mt-1 text-xs text-[#a28d83]">
           Each product can have its own independent pricing tiers.
         </p>

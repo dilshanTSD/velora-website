@@ -707,6 +707,7 @@ export default async function ProductsPage({ searchParams }: Props) {
                         categoryNames.get(product.category_id ?? "") ?? "—"
                       }
                       tiers={pricingTiersByProductId.get(product.id) ?? []}
+                      offer={productOfferMap.get(product.id) ?? null}
                     />
                   </div>
 
@@ -782,6 +783,7 @@ export default async function ProductsPage({ searchParams }: Props) {
                               tiers={
                                 pricingTiersByProductId.get(product.id) ?? []
                               }
+                              offer={productOfferMap.get(product.id) ?? null}
                             />
                             <p className="mt-1 text-xs text-[#ad9990]">
                               /{product.slug}

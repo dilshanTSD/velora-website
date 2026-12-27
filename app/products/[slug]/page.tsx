@@ -7,6 +7,24 @@ type PageProps = {
   params: Promise<{ slug: string }>;
 };
 
+type OfferItem = {
+  id: string;
+  offer_id: string;
+  product_id: string | null;
+  category_id: string | null;
+  discount_type: "percentage" | "fixed" | "special_price" | null;
+  discount_value: number | null;
+};
+
+type OfferTier = {
+  offer_item_id: string;
+  label: string;
+  weight_grams: number | null;
+  original_price: number | null;
+  offer_price: number;
+  sort_order: number;
+};
+
 function formatPrice(price: number) {
   return `Rs. ${Number(price).toLocaleString("en-LK")}`;
 }
@@ -50,6 +68,80 @@ export default async function ProductDetailsPage({ params }: PageProps) {
   }
 
   const tiers = tiersData ?? [];
+
+  // Load currently active published offers.
+  const now = new Date().toISOString();
+
+  const { data: activeOffers } = await supabase
+    .from("offers")
+    .select("id, title, slug, starts_at, ends_at, priority")
+    .eq("status", "published")
+    .or(`starts_at.is.null,starts_at.lte.${now}`)
+    .or(`ends_at.is.null,ends_at.gte.${now}`)
+    .order("priority", { ascending: false });
+
+  const offerIds = (activeOffers ?? []).map((offer) => offer.id);
+
+  const { data: offerItemsData } = offerIds.length
+    ? await supabase
+        .from("offer_items")
+        .select(
+          "id, offer_id, product_id, category_id, discount_type, discount_value",
+        )
+        .in("offer_id", offerIds)
+    : { data: [] as OfferItem[] };
+
+  const offerItems = (offerItemsData ?? []) as OfferItem[];
+
+  // Direct product offers have priority over category offers.
+  const directOfferItem = offerItems.find(
+    (item) => item.product_id === product.id,
+  );
+
+  const categoryOfferItem = offerItems.find(
+    (item) =>
+      item.category_id !== null && item.category_id === product.category_id,
+  );
+
+  const matchingOfferItem = directOfferItem ?? categoryOfferItem;
+
+  const matchingOffer = matchingOfferItem
+    ? ((activeOffers ?? []).find(
+        (offer) => offer.id === matchingOfferItem.offer_id,
+      ) ?? null)
+    : null;
+
+  const { data: offerTiersData } = matchingOfferItem
+    ? await supabase
+        .from("offer_price_tiers")
+        .select(
+          "offer_item_id, label, weight_grams, original_price, offer_price, sort_order",
+        )
+        .eq("offer_item_id", matchingOfferItem.id)
+        .order("sort_order", { ascending: true })
+    : { data: [] as OfferTier[] };
+
+  const offerTiers = (offerTiersData ?? []) as OfferTier[];
+
+  const discountLabel = () => {
+    if (!matchingOfferItem) return "";
+
+    const value = Number(matchingOfferItem.discount_value ?? 0);
+
+    if (matchingOfferItem.discount_type === "percentage") {
+      return `${value}% OFF`;
+    }
+
+    if (matchingOfferItem.discount_type === "fixed") {
+      return `${formatPrice(value)} OFF`;
+    }
+
+    if (matchingOfferItem.discount_type === "special_price") {
+      return `Special Price: ${formatPrice(value)}`;
+    }
+
+    return "Special Offer";
+  };
 
   const whatsappMessage = encodeURIComponent(
     `Hello Ve’ Lora! 🌸\n\nI'm interested in ordering:\nProduct: ${product.name}\n\nCould you please provide more details?`,
@@ -137,6 +229,12 @@ export default async function ProductDetailsPage({ params }: PageProps) {
                   ✧ Featured Selection
                 </div>
               )}
+
+              {matchingOffer && (
+                <div className="absolute right-5 top-5 rounded-full border border-white/70 bg-[#8b6252]/95 px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-white shadow-sm backdrop-blur">
+                  ✧ Special Offer
+                </div>
+              )}
             </div>
 
             <div className="mt-5 flex items-center justify-center gap-3 text-xs tracking-[0.18em] text-[#b18a77]">
@@ -182,7 +280,7 @@ export default async function ProductDetailsPage({ params }: PageProps) {
               </div>
             )}
 
-            {/* Pricing */}
+            {/* Regular Product Pricing */}
             <div className="mt-8 rounded-2xl border border-[#eadbd3] bg-gradient-to-br from-white to-[#fff4ef] p-6 shadow-sm">
               <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-[#ae8977]">
                 {product.pricing_mode === "tiers"
@@ -237,6 +335,79 @@ export default async function ProductDetailsPage({ params }: PageProps) {
                 </p>
               )}
             </div>
+
+            {/* Current Special Offer */}
+            {matchingOffer && matchingOfferItem && (
+              <div className="mt-5 rounded-2xl border border-[#e8d5b9] bg-gradient-to-br from-[#fffaf2] to-[#fff3e7] p-6 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-[#987343]">
+                    ✧ Current Special Offer
+                  </p>
+
+                  <span className="rounded-full bg-green-50 px-3 py-1 text-[10px] font-semibold text-green-700">
+                    Active
+                  </span>
+                </div>
+
+                <h2 className="mt-3 font-serif text-2xl text-[#68483e]">
+                  {matchingOffer.title}
+                </h2>
+
+                <p className="mt-2 text-xs font-semibold text-[#987343]">
+                  {discountLabel()}
+                </p>
+
+                {offerTiers.length > 0 ? (
+                  <div className="mt-5 space-y-3">
+                    {offerTiers.map((tier, index) => (
+                      <div
+                        key={`${tier.offer_item_id}-${index}`}
+                        className="flex items-center justify-between gap-4 rounded-xl border border-[#f0e2da] bg-white/90 px-4 py-3"
+                      >
+                        <div>
+                          <p className="text-sm font-medium text-[#765548]">
+                            {tier.label || "Option"}
+                          </p>
+
+                          {tier.weight_grams && (
+                            <p className="mt-1 text-xs text-[#a58a7d]">
+                              {tier.weight_grams >= 1000
+                                ? `${tier.weight_grams / 1000} kg`
+                                : `${tier.weight_grams} g`}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="text-right">
+                          {tier.original_price !== null && (
+                            <p className="text-xs text-[#a58a7d] line-through">
+                              {formatPrice(Number(tier.original_price))}
+                            </p>
+                          )}
+
+                          <p className="font-serif text-xl font-semibold text-[#8b6252]">
+                            {formatPrice(Number(tier.offer_price))}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm leading-7 text-[#92796e]">
+                    {matchingOfferItem.discount_type === "special_price"
+                      ? `Special price: ${formatPrice(Number(matchingOfferItem.discount_value ?? 0))}`
+                      : discountLabel()}
+                  </p>
+                )}
+
+                <Link
+                  href={`/offers/${matchingOffer.slug}`}
+                  className="mt-5 inline-flex items-center gap-2 border-b border-[#b99a68] pb-1 text-[10px] font-semibold tracking-[0.15em] text-[#795e54] transition hover:text-[#b27f83]"
+                >
+                  VIEW OFFER DETAILS <span>↗</span>
+                </Link>
+              </div>
+            )}
 
             {/* WhatsApp Order */}
             <a

@@ -25,10 +25,27 @@ type Tier = {
   sort_order: number;
 };
 
+type OfferTier = {
+  offer_item_id: string;
+  label: string;
+  weight_grams: number | null;
+  original_price: number | null;
+  offer_price: number;
+  sort_order: number;
+};
+
+type ProductOffer = {
+  title: string;
+  discountType: "percentage" | "fixed" | "special_price" | null;
+  discountValue: number | null;
+  tiers: OfferTier[];
+};
+
 type Props = {
   product: Product;
   categoryName: string;
   tiers: Tier[];
+  offer?: ProductOffer | null;
   compact?: boolean;
 };
 
@@ -36,12 +53,31 @@ export default function ProductDetailsButton({
   product,
   categoryName,
   tiers,
+  offer = null,
   compact = false,
 }: Props) {
   const [open, setOpen] = useState(false);
 
   const money = (value: number) =>
     `Rs. ${Number(value).toLocaleString("en-LK")}`;
+
+  const discountLabel = () => {
+    if (!offer) return "";
+
+    if (offer.discountType === "percentage") {
+      return `${offer.discountValue}% OFF`;
+    }
+
+    if (offer.discountType === "fixed") {
+      return `${money(Number(offer.discountValue))} OFF`;
+    }
+
+    if (offer.discountType === "special_price") {
+      return `Special Price: ${money(Number(offer.discountValue))}`;
+    }
+
+    return "Special Offer";
+  };
 
   return (
     <>
@@ -76,14 +112,17 @@ export default function ProductDetailsButton({
                 <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-[#a68b68]">
                   Ve&apos; Lora · Product Details
                 </p>
+
                 <h2
                   id={`product-title-${product.id}`}
                   className="mt-2 font-serif text-2xl text-[#59433f]"
                 >
                   {product.name}
                 </h2>
+
                 <p className="mt-1 text-xs text-[#ad9990]">/{product.slug}</p>
               </div>
+
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -118,6 +157,7 @@ export default function ProductDetailsButton({
                     <p className="text-[10px] uppercase tracking-wider text-[#a28d83]">
                       Category
                     </p>
+
                     <p className="mt-1 text-sm font-medium text-[#705951]">
                       {categoryName}
                     </p>
@@ -125,15 +165,25 @@ export default function ProductDetailsButton({
 
                   <div className="flex flex-wrap gap-2">
                     <span
-                      className={`rounded-full px-3 py-1 text-[10px] font-semibold ${product.is_available ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}
+                      className={`rounded-full px-3 py-1 text-[10px] font-semibold ${
+                        product.is_available
+                          ? "bg-green-50 text-green-700"
+                          : "bg-red-50 text-red-600"
+                      }`}
                     >
                       {product.is_available ? "Available" : "Unavailable"}
                     </span>
+
                     <span
-                      className={`rounded-full px-3 py-1 text-[10px] font-semibold ${product.is_active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-600"}`}
+                      className={`rounded-full px-3 py-1 text-[10px] font-semibold ${
+                        product.is_active
+                          ? "bg-green-50 text-green-700"
+                          : "bg-gray-100 text-gray-600"
+                      }`}
                     >
                       {product.is_active ? "Active" : "Inactive"}
                     </span>
+
                     {product.is_featured && (
                       <span className="rounded-full bg-[#fff2e4] px-3 py-1 text-[10px] font-semibold text-[#9b7045]">
                         Featured
@@ -143,6 +193,7 @@ export default function ProductDetailsButton({
                 </div>
               </div>
 
+              {/* Regular Product Pricing */}
               <div className="rounded-2xl border border-[#eadfd9] bg-white p-4">
                 <h3 className="font-serif text-lg text-[#59433f]">Pricing</h3>
 
@@ -163,12 +214,14 @@ export default function ProductDetailsButton({
                               (tier.weight_grams
                                 ? `${tier.weight_grams}g`
                                 : "Option")}
+
                             {tier.weight_grams && tier.label ? (
                               <span className="ml-1 text-xs text-[#a28d83]">
                                 ({tier.weight_grams}g)
                               </span>
                             ) : null}
                           </span>
+
                           <span className="font-semibold text-[#705951]">
                             {money(Number(tier.price))}
                           </span>
@@ -187,10 +240,81 @@ export default function ProductDetailsButton({
                 )}
               </div>
 
+              {/* Active Offer */}
+              {offer && (
+                <div className="rounded-2xl border border-[#e8d5b9] bg-[#fffaf3] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#987343]">
+                      Current Special Offer
+                    </p>
+
+                    <span className="rounded-full bg-green-50 px-3 py-1 text-[10px] font-semibold text-green-700">
+                      Active
+                    </span>
+                  </div>
+
+                  <h3 className="mt-2 font-serif text-xl text-[#59433f]">
+                    {offer.title}
+                  </h3>
+
+                  {offer.discountType && (
+                    <p className="mt-1 text-xs font-semibold text-[#987343]">
+                      {discountLabel()}
+                    </p>
+                  )}
+
+                  {offer.tiers.length > 0 ? (
+                    <div className="mt-4 space-y-2">
+                      {offer.tiers.map((tier, index) => (
+                        <div
+                          key={`${tier.offer_item_id}-${index}`}
+                          className="rounded-xl border border-[#f0e4d4] bg-white px-3 py-3"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm text-[#80675d]">
+                              {tier.label ||
+                                (tier.weight_grams
+                                  ? `${tier.weight_grams}g`
+                                  : "Option")}
+
+                              {tier.weight_grams && tier.label ? (
+                                <span className="ml-1 text-xs text-[#a28d83]">
+                                  ({tier.weight_grams}g)
+                                </span>
+                              ) : null}
+                            </span>
+
+                            <div className="text-right">
+                              {tier.original_price !== null && (
+                                <p className="text-xs text-[#a28d83] line-through">
+                                  {money(Number(tier.original_price))}
+                                </p>
+                              )}
+
+                              <p className="font-semibold text-[#8e5f42]">
+                                {money(Number(tier.offer_price))}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-sm text-[#80675d]">
+                      {offer.discountType
+                        ? discountLabel()
+                        : "Special offer available."}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Description */}
               <div>
                 <h3 className="font-serif text-lg text-[#59433f]">
                   Description
                 </h3>
+
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#80675d]">
                   {product.description?.trim() || "No description added yet."}
                 </p>

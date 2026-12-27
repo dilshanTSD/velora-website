@@ -5,6 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/app/components/toast-provider";
+import OfferItemsEditor, {
+  type OfferCategory,
+  type OfferProduct,
+  type OfferItemData,
+} from "../[id]/edit/offer-items-editor";
 
 type OfferType =
   | "product_price"
@@ -18,6 +23,11 @@ type OfferType =
 type UploadedImage = {
   file: File;
   preview: string;
+};
+
+type Props = {
+  products: OfferProduct[];
+  categories: OfferCategory[];
 };
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -55,11 +65,54 @@ function getExtension(file: File) {
   return extensions[file.type] ?? "jpg";
 }
 
-export default function AddOfferForm() {
+function validateOfferItems(items: OfferItemData[]) {
+  for (const item of items) {
+    if (!item.product_id) {
+      return "Please select a valid product.";
+    }
+
+    if (
+      item.discount_value !== null &&
+      (!Number.isFinite(item.discount_value) || item.discount_value < 0)
+    ) {
+      return "Discount values must be valid non-negative numbers.";
+    }
+
+    for (const tier of item.tiers) {
+      if (!tier.label.trim()) {
+        return "Please enter a label for every pricing tier.";
+      }
+
+      if (!Number.isFinite(tier.offer_price) || tier.offer_price < 0) {
+        return "Offer prices must be valid non-negative numbers.";
+      }
+
+      if (
+        tier.original_price === null ||
+        !Number.isFinite(tier.original_price) ||
+        tier.original_price < 0
+      ) {
+        return "Please enter a valid original price for every pricing tier.";
+      }
+
+      if (
+        tier.weight_grams !== null &&
+        (!Number.isFinite(tier.weight_grams) || tier.weight_grams <= 0)
+      ) {
+        return "Pricing tier weights must be greater than zero.";
+      }
+    }
+  }
+
+  return "";
+}
+
+export default function AddOfferForm({ products, categories }: Props) {
   const router = useRouter();
   const { showToast } = useToast();
 
   const [saving, setSaving] = useState(false);
+  const [offerItems, setOfferItems] = useState<OfferItemData[]>([]);
 
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
@@ -79,9 +132,7 @@ export default function AddOfferForm() {
   const [showPopup, setShowPopup] = useState(false);
 
   const [desktopImage, setDesktopImage] = useState<UploadedImage | null>(null);
-
   const [mobileImage, setMobileImage] = useState<UploadedImage | null>(null);
-
   const [imageError, setImageError] = useState("");
 
   function handleTitleChange(value: string) {
@@ -149,6 +200,58 @@ export default function AddOfferForm() {
     };
   }
 
+  async function saveOfferItems(
+    supabase: ReturnType<typeof createClient>,
+    offerId: string,
+  ) {
+    if (offerItems.length === 0) return;
+
+    const itemRows = offerItems.map((item) => ({
+      offer_id: offerId,
+      product_id: item.product_id,
+      discount_type: item.discount_type,
+      discount_value: item.discount_value,
+    }));
+
+    const { data: insertedItems, error: itemError } = await supabase
+      .from("offer_items")
+      .insert(itemRows)
+      .select("id, product_id");
+
+    if (itemError) throw itemError;
+
+    if (!insertedItems) {
+      throw new Error("Unable to save offer products.");
+    }
+
+    const tierRows = offerItems.flatMap((item) => {
+      const savedItem = insertedItems.find(
+        (entry) => entry.product_id === item.product_id,
+      );
+
+      if (!savedItem) {
+        throw new Error("Unable to match a saved offer product.");
+      }
+
+      return item.tiers.map((tier, index) => ({
+        offer_item_id: savedItem.id,
+        label: tier.label.trim(),
+        weight_grams: tier.weight_grams,
+        original_price: tier.original_price,
+        offer_price: tier.offer_price,
+        sort_order: index,
+      }));
+    });
+
+    if (tierRows.length > 0) {
+      const { error: tierError } = await supabase
+        .from("offer_price_tiers")
+        .insert(tierRows);
+
+      if (tierError) throw tierError;
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -181,12 +284,30 @@ export default function AddOfferForm() {
       return;
     }
 
+    const itemValidationError = validateOfferItems(offerItems);
+
+    if (itemValidationError) {
+      showToast(itemValidationError, "error");
+      return;
+    }
+
     setSaving(true);
 
     const uploadedPaths: string[] = [];
+    let createdOfferId: string | null = null;
+    let createdOfferItemIds: string[] = [];
+
+    const supabase = createClient();
 
     try {
-      const supabase = createClient();
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) {
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
       const desktopUpload = await uploadImage(
         supabase,
@@ -200,44 +321,71 @@ export default function AddOfferForm() {
 
       if (mobileUpload) uploadedPaths.push(mobileUpload.path);
 
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+      const { data: createdOffer, error: offerError } = await supabase
+        .from("offers")
+        .insert({
+          title: title.trim(),
+          slug: slug.trim(),
+          subtitle: subtitle.trim() || null,
+          description: description.trim() || null,
+          campaign_name: campaignName.trim() || null,
+          offer_type: offerType,
+          status,
+          starts_at: startsAt ? new Date(startsAt).toISOString() : null,
+          ends_at: endsAt ? new Date(endsAt).toISOString() : null,
+          banner_image_url: desktopUpload?.url ?? null,
+          mobile_banner_image_url: mobileUpload?.url ?? null,
+          terms_conditions: terms.trim() || null,
+          show_on_homepage: showHomepage,
+          show_on_offers_page: showOffersPage,
+          show_popup: showPopup,
+          priority: parsedPriority,
+          created_by: user.id,
+        })
+        .select("id")
+        .single();
 
-      if (userError || !user) {
-        throw new Error("Your session has expired. Please sign in again.");
+      if (offerError) throw offerError;
+      if (!createdOffer) throw new Error("Unable to create the offer.");
+
+      createdOfferId = createdOffer.id;
+
+      await saveOfferItems(supabase, createdOffer.id);
+
+      if (offerItems.length > 0) {
+        const { data: savedItems, error: savedItemsError } = await supabase
+          .from("offer_items")
+          .select("id")
+          .eq("offer_id", createdOffer.id);
+
+        if (savedItemsError) throw savedItemsError;
+
+        createdOfferItemIds = (savedItems ?? []).map((item) => item.id);
       }
-
-      const { error } = await supabase.from("offers").insert({
-        title: title.trim(),
-        slug: slug.trim(),
-        subtitle: subtitle.trim() || null,
-        description: description.trim() || null,
-        campaign_name: campaignName.trim() || null,
-        offer_type: offerType,
-        status,
-        starts_at: startsAt ? new Date(startsAt).toISOString() : null,
-        ends_at: endsAt ? new Date(endsAt).toISOString() : null,
-        banner_image_url: desktopUpload?.url ?? null,
-        mobile_banner_image_url: mobileUpload?.url ?? null,
-        terms_conditions: terms.trim() || null,
-        show_on_homepage: showHomepage,
-        show_on_offers_page: showOffersPage,
-        show_popup: showPopup,
-        priority: parsedPriority,
-        created_by: user.id,
-      });
-
-      if (error) throw error;
 
       showToast("Offer created successfully!", "success");
       router.push("/admin/offers");
       router.refresh();
     } catch (error) {
-      if (uploadedPaths.length > 0) {
-        const supabase = createClient();
+      console.error("Offer creation failed:", error);
 
+      if (createdOfferId) {
+        if (createdOfferItemIds.length > 0) {
+          await supabase
+            .from("offer_price_tiers")
+            .delete()
+            .in("offer_item_id", createdOfferItemIds);
+        }
+
+        await supabase
+          .from("offer_items")
+          .delete()
+          .eq("offer_id", createdOfferId);
+
+        await supabase.from("offers").delete().eq("id", createdOfferId);
+      }
+
+      if (uploadedPaths.length > 0) {
         const { error: cleanupError } = await supabase.storage
           .from("offer-banners")
           .remove(uploadedPaths);
@@ -418,11 +566,18 @@ export default function AddOfferForm() {
         </div>
       </section>
 
+      {/* Offer Products and Pricing */}
+      <OfferItemsEditor
+        products={products}
+        categories={categories}
+        onChange={setOfferItems}
+      />
+
       {/* Banner Images */}
       <section className="rounded-2xl border border-[#eee3dc] bg-white p-5 shadow-sm sm:p-7">
         <div className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#b58b78]">
-            Step 03
+            Step 04
           </p>
           <h2 className="mt-2 text-lg font-semibold text-[#49372f]">
             Promotional Images
@@ -533,7 +688,7 @@ export default function AddOfferForm() {
       <section className="rounded-2xl border border-[#eee3dc] bg-white p-5 shadow-sm sm:p-7">
         <div className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#b58b78]">
-            Step 04
+            Step 05
           </p>
           <h2 className="mt-2 text-lg font-semibold text-[#49372f]">
             Website Display Settings
@@ -608,7 +763,7 @@ export default function AddOfferForm() {
       <section className="rounded-2xl border border-[#eee3dc] bg-white p-5 shadow-sm sm:p-7">
         <div className="mb-5">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#b58b78]">
-            Step 05
+            Step 06
           </p>
           <h2 className="mt-2 text-lg font-semibold text-[#49372f]">
             Terms & Conditions
