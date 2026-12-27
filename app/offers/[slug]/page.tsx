@@ -109,9 +109,9 @@ export default async function OfferDetailsPage({
 }) {
   const { slug } = await params;
   const supabase = await createClient();
-  const now = new Date().toISOString();
 
   // LOAD PUBLISHED OFFER
+  // Keep expired offers available for the custom expiry experience.
   const { data: offerData, error: offerError } = await supabase
     .from("offers")
     .select(
@@ -119,8 +119,6 @@ export default async function OfferDetailsPage({
     )
     .eq("slug", slug)
     .eq("status", "published")
-    .or(`starts_at.is.null,starts_at.lte.${now}`)
-    .or(`ends_at.is.null,ends_at.gte.${now}`)
     .maybeSingle();
 
   if (offerError || !offerData) {
@@ -128,6 +126,86 @@ export default async function OfferDetailsPage({
   }
 
   const offer = offerData as Offer;
+  const currentTime = Date.now();
+
+  // CHECK OFFER SCHEDULE
+  const isExpired =
+    offer.ends_at !== null && new Date(offer.ends_at).getTime() < currentTime;
+
+  const hasNotStarted =
+    offer.starts_at !== null &&
+    new Date(offer.starts_at).getTime() > currentTime;
+
+  // Keep scheduled offers hidden until their starting date.
+  if (hasNotStarted) {
+    notFound();
+  }
+
+  // EXPIRED OFFER EXPERIENCE
+  if (isExpired) {
+    return (
+      <main className="relative flex min-h-[75vh] items-center justify-center overflow-hidden bg-[#fffaf7] px-5 py-20 text-[#493b37]">
+        <div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-[#f2dedd]/60 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-[#ead9c4]/40 blur-3xl" />
+
+        <div className="relative mx-auto w-full max-w-2xl text-center">
+          <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border border-[#eadbd5] bg-white shadow-[0_10px_35px_rgba(121,93,88,0.08)]">
+            <span className="font-serif text-5xl text-[#bd9295]">✧</span>
+          </div>
+
+          <p className="mt-9 text-[9px] tracking-[0.4em] text-[#b49470]">
+            A LITTLE NOTE FROM VE&apos; LORA
+          </p>
+
+          <h1 className="mt-5 font-serif text-4xl leading-tight text-[#795d58] sm:text-6xl">
+            This Sweet Deal
+            <span className="mt-2 block italic text-[#b18475]">
+              Has Come to an End!
+            </span>
+          </h1>
+
+          <div className="gold-divider my-8" />
+
+          <p className="mx-auto max-w-lg text-sm leading-8 text-[#927c73] sm:text-base">
+            Our special offer, <strong>{offer.title}</strong>, has ended. But
+            don&apos;t worry — there are always more delightful treats and sweet
+            surprises waiting for you at Ve&apos; Lora!
+          </p>
+
+          <p className="mt-5 font-serif text-lg italic text-[#a98279]">
+            Every moment deserves a little sweetness.
+          </p>
+
+          <div className="mt-10 flex flex-col justify-center gap-4 sm:flex-row">
+            <Link
+              href="/offers"
+              className="inline-flex items-center justify-center rounded-full bg-[#806b62] px-8 py-4 text-[10px] tracking-[0.18em] text-white shadow-md transition duration-300 hover:-translate-y-1 hover:bg-[#c6a46a]"
+            >
+              EXPLORE CURRENT OFFERS →
+            </Link>
+
+            <Link
+              href="/products"
+              className="inline-flex items-center justify-center rounded-full border border-[#d9c2b8] bg-white px-8 py-4 text-[10px] tracking-[0.18em] text-[#795d58] transition duration-300 hover:-translate-y-1 hover:bg-[#f8eeeb]"
+            >
+              DISCOVER OUR TREATS
+            </Link>
+          </div>
+
+          <Link
+            href="/"
+            className="mt-9 inline-block text-[10px] tracking-widest text-[#a98279] transition hover:text-[#795d58]"
+          >
+            ← BACK TO HOME
+          </Link>
+
+          <p className="mt-8 font-serif text-lg italic text-[#a98279]">
+            A World of Taste & Delight.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   // LOAD OFFER ITEMS
   const { data: itemRows, error: itemError } = await supabase
