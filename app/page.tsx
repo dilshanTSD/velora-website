@@ -492,65 +492,228 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* CONTACT */}
-      <section id="contact" className="px-5 py-20 sm:px-10 sm:py-28">
-        <div className="mx-auto max-w-[1200px]">
-          <div className="mb-12 text-center">
-            <p className="vl-kicker mb-4 text-[#b09167]">COME SAY HELLO</p>
-            <h2 className="vl-serif text-4xl text-[#604943] sm:text-5xl">
-              Let’s make something{" "}
-              <span className="italic text-[#b27f83]">delightful.</span>
+      {/* CONTACT & LOCAL BUSINESS SEO */}
+      <section
+        id="contact"
+        aria-labelledby="contact-heading"
+        className="relative overflow-hidden bg-[#f8eee9] px-5 py-20 sm:px-10 sm:py-28"
+      >
+        <div className="pointer-events-none absolute -right-32 top-10 h-80 w-80 rounded-full border border-[#c6a77b]/20" />
+        <div className="pointer-events-none absolute -left-32 bottom-0 h-96 w-96 rounded-full border border-[#c6a77b]/20" />
+
+        <div className="relative mx-auto max-w-[1200px]">
+          <div className="mx-auto mb-14 max-w-3xl text-center">
+            <p className="vl-kicker mb-5 text-[#a78760]">
+              WE’RE CLOSER THAN YOU THINK
+            </p>
+
+            <h2
+              id="contact-heading"
+              className="vl-serif text-4xl leading-tight tracking-[-.035em] text-[#604943] sm:text-5xl lg:text-6xl"
+            >
+              Visit Ve’ Lora Bakes
+              <span className="mt-2 block italic text-[#b27f83]">
+                in Thambutthegama.
+              </span>
             </h2>
+
+            <div className="mx-auto my-7 h-px w-20 bg-[#b99a68]" />
+
+            <p className="mx-auto max-w-2xl text-sm leading-8 text-[#806b62]">
+              Looking for beautiful cakes, delicious pastries or delightful
+              bakery creations in Thambutthegama? We’d love to hear from you.
+              Contact Ve’ Lora Bakery & Patisserie to discuss your orders,
+              celebrations and special requests.
+            </p>
           </div>
-          <div className="grid overflow-hidden border border-[#e7d8ce] bg-white sm:grid-cols-2 lg:grid-cols-4">
-            <a
-              href={`https://wa.me/${whatsapp}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="border-b border-[#e7d8ce] p-7 text-center transition hover:bg-[#f4e7e2] sm:border-r lg:border-b-0"
-            >
-              <span className="vl-serif text-3xl text-[#b27f83]">01</span>
-              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">
-                WhatsApp
-              </h3>
-              <p className="mt-2 text-xs text-[#8c776c]">076 447 0582</p>
-              <p className="vl-kicker mt-5 text-[#a78760]">CHAT WITH US ↗</p>
-            </a>
-            <a
-              href="tel:+94764470582"
-              className="border-b border-[#e7d8ce] p-7 text-center transition hover:bg-[#f4e7e2] lg:border-b-0 lg:border-r"
-            >
-              <span className="vl-serif text-3xl text-[#b27f83]">02</span>
-              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">Call Us</h3>
-              <p className="mt-2 text-xs text-[#8c776c]">076 447 0582</p>
-              <p className="vl-kicker mt-5 text-[#a78760]">GIVE US A CALL ↗</p>
-            </a>
-            <a
-              href="mailto:velorabakes.lk@gmail.com"
-              className="border-b border-[#e7d8ce] p-7 text-center transition hover:bg-[#f4e7e2] sm:border-r sm:border-b-0 lg:border-r"
-            >
-              <span className="vl-serif text-3xl text-[#b27f83]">03</span>
-              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">Email</h3>
-              <p className="mt-2 break-all text-xs text-[#8c776c]">
-                velorabakes.lk@gmail.com
-              </p>
-              <p className="vl-kicker mt-5 text-[#a78760]">WRITE TO US ↗</p>
-            </a>
-            <a
-              href="https://www.google.com/maps/search/?api=1&query=No.203%2C+1st+Lane%2C+Nallacchiya%2C+Thambutthegama%2C+Sri+Lanka"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-7 text-center transition hover:bg-[#f4e7e2]"
-            >
-              <span className="vl-serif text-3xl text-[#b27f83]">04</span>
-              <h3 className="vl-serif mt-4 text-2xl text-[#604943]">
-                Visit Us
-              </h3>
-              <p className="mt-2 text-xs leading-6 text-[#8c776c]">
-                No.203, 1st Lane, Nallacchiya, Thambutthegama
-              </p>
-              <p className="vl-kicker mt-5 text-[#a78760]">GET DIRECTIONS ↗</p>
-            </a>
+
+          <div className="grid gap-8 lg:grid-cols-[.9fr_1.1fr]">
+            {/* BUSINESS INFORMATION */}
+            <div className="flex flex-col justify-between border border-[#e7d8ce] bg-[#fffaf7] p-7 sm:p-10">
+              <div>
+                <p className="vl-kicker mb-5 text-[#b09167]">LET’S CONNECT</p>
+
+                <h3 className="vl-serif text-3xl leading-tight text-[#604943] sm:text-4xl">
+                  We’re always happy
+                  <span className="block italic text-[#b27f83]">
+                    to hear from you.
+                  </span>
+                </h3>
+
+                <p className="mt-5 text-sm leading-7 text-[#8c776c]">
+                  Whether you’re planning a celebration, looking for a delicious
+                  treat or simply have a question, get in touch with our team.
+                </p>
+
+                <div className="mt-9 space-y-6">
+                  <a
+                    href={whatsappLink(
+                      "Hello Ve' Lora! I'd like to make an enquiry.",
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex items-start gap-4"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f1e2dc] text-lg text-[#9d7472] transition group-hover:bg-[#604943] group-hover:text-white">
+                      ↗
+                    </span>
+                    <span>
+                      <span className="vl-kicker block text-[#a78760]">
+                        WHATSAPP
+                      </span>
+                      <span className="mt-1 block text-sm text-[#604943]">
+                        076 447 0582
+                      </span>
+                    </span>
+                  </a>
+
+                  <a
+                    href="tel:+94764470582"
+                    className="group flex items-start gap-4"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f1e2dc] text-lg text-[#9d7472] transition group-hover:bg-[#604943] group-hover:text-white">
+                      ☎
+                    </span>
+                    <span>
+                      <span className="vl-kicker block text-[#a78760]">
+                        CALL US
+                      </span>
+                      <span className="mt-1 block text-sm text-[#604943]">
+                        +94 76 447 0582
+                      </span>
+                    </span>
+                  </a>
+
+                  <a
+                    href="mailto:velorabakes.lk@gmail.com"
+                    className="group flex items-start gap-4"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f1e2dc] text-lg text-[#9d7472] transition group-hover:bg-[#604943] group-hover:text-white">
+                      ✉
+                    </span>
+                    <span>
+                      <span className="vl-kicker block text-[#a78760]">
+                        EMAIL
+                      </span>
+                      <span className="mt-1 block break-all text-sm text-[#604943]">
+                        velorabakes.lk@gmail.com
+                      </span>
+                    </span>
+                  </a>
+
+                  <div className="flex items-start gap-4">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f1e2dc] text-lg text-[#9d7472]">
+                      ⌖
+                    </span>
+                    <div>
+                      <span className="vl-kicker block text-[#a78760]">
+                        OUR LOCATION
+                      </span>
+                      <address className="mt-1 text-sm not-italic leading-7 text-[#604943]">
+                        No.203, 1st Lane,
+                        <br />
+                        Nallacchiya,
+                        <br />
+                        Thambutthegama,
+                        <br />
+                        Sri Lanka.
+                      </address>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-10 border-t border-[#eadbd5] pt-7">
+                <p className="vl-kicker mb-4 text-[#a78760]">
+                  FOLLOW OUR JOURNEY
+                </p>
+
+                <a
+                  href="https://www.facebook.com/profile.php?id=61598068468924"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Visit Ve' Lora Bakery and Patisserie on Facebook"
+                  className="inline-flex min-h-11 items-center gap-3 rounded-full border border-[#d9c4b8] px-5 text-[9px] font-semibold tracking-[.16em] text-[#604943] transition hover:border-[#604943] hover:bg-[#604943] hover:text-white"
+                >
+                  FACEBOOK PAGE
+                  <span className="text-base">↗</span>
+                </a>
+              </div>
+            </div>
+
+            {/* GOOGLE MAPS LOCATION */}
+            <div className="flex flex-col overflow-hidden border border-[#e7d8ce] bg-[#fffaf7]">
+              <div className="p-7 sm:p-9">
+                <p className="vl-kicker mb-4 text-[#a78760]">
+                  FIND YOUR WAY TO US
+                </p>
+
+                <h3 className="vl-serif text-3xl text-[#604943] sm:text-4xl">
+                  Ve’ Lora Bakes
+                </h3>
+
+                <p className="mt-2 text-xs tracking-wide text-[#927c73]">
+                  Thambutthegama · Sri Lanka
+                </p>
+
+                <p className="mt-5 max-w-lg text-sm leading-7 text-[#8c776c]">
+                  Find our bakery and patisserie in Nallacchiya, Thambutthegama.
+                  We look forward to welcoming you.
+                </p>
+              </div>
+
+              <div className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden bg-[#eadbd5] sm:min-h-[320px]">
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(255,250,247,.8),rgba(234,219,213,.35))]" />
+
+                <div className="relative px-6 text-center">
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#c6a77b]/50 bg-[#fffaf7] text-3xl text-[#b27f83] shadow-lg">
+                    ⌖
+                  </div>
+
+                  <p className="vl-serif mt-5 text-2xl text-[#604943]">
+                    Visit Our Location
+                  </p>
+
+                  <p className="mt-2 text-xs text-[#806b62]">
+                    No.203, 1st Lane, Nallachchiya
+                  </p>
+
+                  <p className="mt-1 text-xs text-[#806b62]">
+                    Thambutthegama, Sri Lanka
+                  </p>
+
+                  <a
+                    href="https://share.google/ItpGKloH81xqRwfJV"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="vl-button mt-7"
+                  >
+                    OPEN GOOGLE MAPS <span>↗</span>
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-[#e7d8ce] bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+                <p className="text-xs text-[#8c776c]">
+                  Ve' Lora Bakes - Thambutthegama
+                </p>
+
+                <a
+                  href="https://share.google/ItpGKloH81xqRwfJV"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[9px] font-semibold tracking-[.16em] text-[#9d7472] transition hover:text-[#604943]"
+                >
+                  GET DIRECTIONS ↗
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 text-center">
+            <p className="vl-serif text-xl italic text-[#927367]">
+              Ve’ Lora — A World of Taste & Delight.
+            </p>
           </div>
         </div>
       </section>
