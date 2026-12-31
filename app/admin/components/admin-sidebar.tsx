@@ -11,9 +11,10 @@ const navigation = [
   { label: "Products", href: "/admin/products", icon: "◇" },
   { label: "Categories", href: "/admin/categories", icon: "▦" },
   { label: "Offers", href: "/admin/offers", icon: "✧" },
-  { label: "Orders", href: "/admin/orders", icon: "▤" },
-  { label: "Media Library", href: "/admin/media", icon: "▧" },
-  { label: "Settings", href: "/admin/settings", icon: "⚙" },
+  // { label: "Orders", href: "/admin/orders", icon: "▤" },
+  { label: "Reviews", href: "/admin/reviews", icon: "☆" },
+  // { label: "Media Library", href: "/admin/media", icon: "▧" },
+  // { label: "Settings", href: "/admin/settings", icon: "⚙" },
 ];
 
 export default function AdminSidebar() {

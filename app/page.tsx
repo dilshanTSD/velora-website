@@ -1,6 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/prisma";
+import { createAdminClient } from "@/lib/supabase/admin";
+import HomepageReviews, {
+  type HomepageReview,
+} from "@/app/components/homepage-reviews";
 import {
   HomepageOfferSpotlight,
   HomepageProductShowcase,
@@ -136,6 +141,73 @@ export default async function Home() {
       .in("offer_item_id", offerItemIds)
       .order("sort_order", { ascending: true });
     offerTiers = (data ?? []) as HomeOfferTier[];
+  }
+
+  // PUBLIC HOMEPAGE REVIEWS
+  let homepageReviews: HomepageReview[] = [];
+  let averageReviewRating = 0;
+  let totalReviewCount = 0;
+
+  try {
+    const publishedReviews = await prisma.customer_reviews.findMany({
+      where: { status: "published" },
+      select: {
+        id: true,
+        customer_name: true,
+        rating: true,
+        review_text: true,
+        submitted_at: true,
+        customer_review_photos: {
+          select: { storage_path: true, alt_text: true },
+          orderBy: { sort_order: "asc" },
+          take: 1,
+        },
+      },
+      orderBy: { submitted_at: "desc" },
+    });
+
+    totalReviewCount = publishedReviews.length;
+
+    if (totalReviewCount > 0) {
+      averageReviewRating =
+        publishedReviews.reduce((total, review) => total + review.rating, 0) /
+        totalReviewCount;
+
+      const storage = createAdminClient();
+
+      homepageReviews = await Promise.all(
+        publishedReviews.slice(0, 8).map(async (review) => {
+          const photo = review.customer_review_photos[0];
+          let photoUrl: string | null = null;
+
+          if (photo?.storage_path) {
+            try {
+              const { data, error } = await storage.storage
+                .from("review-photos")
+                .createSignedUrl(photo.storage_path, 60 * 60);
+              if (!error) photoUrl = data?.signedUrl ?? null;
+            } catch {
+              photoUrl = null;
+            }
+          }
+
+          return {
+            id: review.id,
+            customer_name: review.customer_name,
+            rating: review.rating,
+            review_text: review.review_text,
+            submitted_at: review.submitted_at.toISOString(),
+            photoUrl,
+            photoAlt: photo?.alt_text ?? null,
+          };
+        }),
+      );
+    }
+  } catch (error) {
+    console.error("Homepage reviews could not be loaded:", error);
+    homepageReviews = [];
+    averageReviewRating = 0;
+    totalReviewCount = 0;
   }
 
   const featuredProducts = products.filter((product) => product.is_featured);
@@ -463,6 +535,13 @@ export default async function Home() {
           </div>
         </div>
       </section>
+
+      {/* PREMIUM CUSTOMER REVIEWS */}
+      <HomepageReviews
+        reviews={homepageReviews}
+        averageRating={averageReviewRating}
+        totalReviews={totalReviewCount}
+      />
 
       {/* BRAND PROMISE */}
       <section className="relative overflow-hidden bg-[#604943] px-5 py-20 text-center text-[#fff8f0] sm:px-10 sm:py-28">
