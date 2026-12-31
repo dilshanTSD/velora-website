@@ -10,6 +10,10 @@ const footerLinks = [
   { label: "Contact", href: "/#contact" },
 ];
 
+const facebookUrl = "https://www.facebook.com/profile.php?id=61598068468924";
+
+const googleMapsUrl = "https://share.google/ItpGKloH81xqRwfJV";
+
 export default function SiteFooter() {
   return (
     <footer className="bg-[#493b37] px-5 pb-8 pt-14 text-[#fffaf2]">
@@ -45,7 +49,7 @@ export default function SiteFooter() {
               <Link
                 key={link.href}
                 href={link.href}
-                className="w-fit hover:text-[#e6c9c4]"
+                className="w-fit transition-colors hover:text-[#e6c9c4]"
               >
                 {link.label}
               </Link>
@@ -71,22 +75,52 @@ export default function SiteFooter() {
             </a>
 
             <a
-              href="https://www.google.com/maps/search/?api=1&query=No.203%2C+1st+Lane%2C+Nallacchiya%2C+Thambutthegama%2C+Sri+Lanka"
+              href={googleMapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-[#e6c9c4]"
+              className="transition-colors hover:text-[#e6c9c4]"
             >
-              No.203, 1st Lane, Nallacchiya, Thambutthegama.
+              No.203, 1st Lane, Nallachchiya, Thambutthegama.
             </a>
 
             <a
               href="https://wa.me/94764470582"
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-2 inline-flex w-fit rounded-full border border-[#c6a46a] px-5 py-3 text-[9px] tracking-widest text-[#e6c9c4] hover:bg-[#c6a46a] hover:text-white"
+              className="mt-2 inline-flex w-fit rounded-full border border-[#c6a46a] px-5 py-3 text-[9px] tracking-widest text-[#e6c9c4] transition-colors hover:bg-[#c6a46a] hover:text-white"
             >
               CHAT WITH US
             </a>
+
+            <div className="mt-5 border-t border-white/15 pt-5">
+              <p className="mb-4 text-[10px] tracking-[0.2em] text-[#e6c9c4]">
+                CONNECT WITH US
+              </p>
+
+              <div className="flex flex-wrap gap-3">
+                <a
+                  href={facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Visit Ve' Lora official Facebook page"
+                  className="inline-flex items-center gap-2 rounded-full border border-[#c6a46a]/70 px-4 py-2.5 text-[10px] tracking-wider text-[#e6c9c4] transition-colors hover:bg-[#c6a46a] hover:text-white"
+                >
+                  <span aria-hidden="true">f</span>
+                  FACEBOOK
+                </a>
+
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Find Ve' Lora on Google Maps"
+                  className="inline-flex items-center gap-2 rounded-full border border-[#c6a46a]/70 px-4 py-2.5 text-[10px] tracking-wider text-[#e6c9c4] transition-colors hover:bg-[#c6a46a] hover:text-white"
+                >
+                  <span aria-hidden="true">⌖</span>
+                  FIND US
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       </div>
