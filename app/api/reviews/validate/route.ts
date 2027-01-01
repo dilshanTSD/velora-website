@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
-import { getDb } from "@/lib/prisma";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
-    const body: unknown = await request.json();
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { valid: false, error: "Invalid request." },
+        { status: 400 },
+      );
+    }
 
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
       return NextResponse.json(
@@ -27,30 +36,18 @@ export async function POST(request: NextRequest) {
 
     const tokenHash = createHash("sha256").update(token).digest("hex");
 
-    // Initialize Prisma using Cloudflare Hyperdrive.
-    const prisma = getDb();
+    const supabaseAdmin = createAdminClient();
 
-    const invitation = await prisma.review_invitations.findUnique({
-      where: {
-        token_hash: tokenHash,
-      },
-      select: {
-        id: true,
-        customer_name: true,
-        status: true,
-        expires_at: true,
-        completed_at: true,
-        review_invitation_items: {
-          select: {
-            product_name_snapshot: true,
-            product_variant: true,
-          },
-          orderBy: {
-            created_at: "asc",
-          },
-        },
-      },
-    });
+    // Find invitation using the hashed token only.
+    const { data: invitation, error: invitationError } = await supabaseAdmin
+      .from("review_invitations")
+      .select("id, customer_name, status, expires_at, completed_at")
+      .eq("token_hash", tokenHash)
+      .maybeSingle();
+
+    if (invitationError) {
+      throw invitationError;
+    }
 
     if (!invitation) {
       return NextResponse.json(
@@ -59,10 +56,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (
-      invitation.status !== "pending" ||
-      invitation.expires_at <= new Date()
-    ) {
+    if (invitation.status !== "pending") {
       return NextResponse.json(
         {
           valid: false,
@@ -75,11 +69,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (new Date(invitation.expires_at).getTime() <= Date.now()) {
+      return NextResponse.json(
+        {
+          valid: false,
+          error: "This invitation has expired or is no longer available.",
+        },
+        { status: 410 },
+      );
+    }
+
+    // Fetch only the product information needed by the review page.
+    const { data: items, error: itemsError } = await supabaseAdmin
+      .from("review_invitation_items")
+      .select("product_name_snapshot, product_variant")
+      .eq("invitation_id", invitation.id)
+      .order("created_at", { ascending: true });
+
+    if (itemsError) {
+      throw itemsError;
+    }
+
     return NextResponse.json({
       valid: true,
       invitation: {
         customer_name: invitation.customer_name,
-        products: invitation.review_invitation_items.map((item) => ({
+        products: (items ?? []).map((item) => ({
           name: item.product_name_snapshot,
           variant: item.product_variant,
         })),
@@ -89,7 +104,10 @@ export async function POST(request: NextRequest) {
     console.error("Invitation validation error:", error);
 
     return NextResponse.json(
-      { valid: false, error: "Unable to validate invitation." },
+      {
+        valid: false,
+        error: "Unable to validate invitation.",
+      },
       { status: 500 },
     );
   }

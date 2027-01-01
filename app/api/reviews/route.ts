@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes, createHash } from "node:crypto";
-import { getDb } from "@/lib/prisma";
 import { requireAdmin, AdminAuthError } from "@/lib/supabase/require-admin";
 
 export const runtime = "nodejs";
+
+const PAGE_SIZE = 20;
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const INVITATION_STATUSES = [
+  "pending",
+  "completed",
+  "expired",
+  "revoked",
+] as const;
 
 function errorResponse(error: unknown) {
   if (error instanceof AdminAuthError) {
@@ -21,70 +31,86 @@ function errorResponse(error: unknown) {
   );
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function escapeSearch(value: string) {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/%/g, "\\%")
+    .replace(/_/g, "\\_");
+}
+
 export async function GET(request: NextRequest) {
   try {
-    await requireAdmin();
-
-    // Initialize Prisma using Cloudflare Hyperdrive.
-    const prisma = getDb();
+    const { supabase } = await requireAdmin();
 
     const searchParams = request.nextUrl.searchParams;
     const search = searchParams.get("search")?.trim() ?? "";
-    const status = searchParams.get("status") ?? "all";
+    const requestedStatus = searchParams.get("status") ?? "all";
 
-    const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
+    const status =
+      requestedStatus === "all" ||
+      INVITATION_STATUSES.includes(
+        requestedStatus as (typeof INVITATION_STATUSES)[number],
+      )
+        ? requestedStatus
+        : "all";
 
-    const pageSize = 20;
+    const requestedPage = Number(searchParams.get("page") ?? 1);
+    const page =
+      Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
-    const where = {
-      ...(status !== "all" ? { status } : {}),
-      ...(search
-        ? {
-            OR: [
-              {
-                customer_name: {
-                  contains: search,
-                  mode: "insensitive" as const,
-                },
-              },
-              {
-                order_reference: {
-                  contains: search,
-                  mode: "insensitive" as const,
-                },
-              },
-            ],
-          }
-        : {}),
-    };
+    const from = (page - 1) * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
 
-    const [invitations, total] = await prisma.$transaction([
-      prisma.review_invitations.findMany({
-        where,
-        orderBy: { created_at: "desc" },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        select: {
-          id: true,
-          customer_name: true,
-          order_reference: true,
-          status: true,
-          expires_at: true,
-          created_at: true,
-          completed_at: true,
-        },
-      }),
-      prisma.review_invitations.count({ where }),
-    ]);
+    let query = supabase
+      .from("review_invitations")
+      .select(
+        `
+          id,
+          customer_name,
+          order_reference,
+          status,
+          expires_at,
+          created_at,
+          completed_at
+        `,
+        { count: "exact" },
+      )
+      .order("created_at", { ascending: false })
+      .range(from, to);
+
+    if (status !== "all") {
+      query = query.eq("status", status);
+    }
+
+    if (search) {
+      const safeSearch = escapeSearch(search);
+
+      query = query.or(
+        `customer_name.ilike."%${safeSearch}%",order_reference.ilike."%${safeSearch}%"`,
+      );
+    }
+
+    const { data, error, count } = await query;
+
+    if (error) {
+      throw error;
+    }
+
+    const total = count ?? 0;
 
     return NextResponse.json({
       success: true,
-      invitations,
+      invitations: data ?? [],
       pagination: {
         page,
-        pageSize,
+        pageSize: PAGE_SIZE,
         total,
-        totalPages: Math.ceil(total / pageSize),
+        totalPages: Math.ceil(total / PAGE_SIZE),
       },
     });
   } catch (error) {
@@ -94,42 +120,43 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { user } = await requireAdmin();
+    const { supabase } = await requireAdmin();
 
-    // Initialize Prisma using Cloudflare Hyperdrive.
-    const prisma = getDb();
+    let body: unknown;
 
-    const body: unknown = await request.json();
-
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
         { error: "Invalid request body." },
         { status: 400 },
       );
     }
 
-    const payload = body as Record<string, unknown>;
+    if (!isRecord(body)) {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 },
+      );
+    }
 
     const customerName =
-      typeof payload.customer_name === "string"
-        ? payload.customer_name.trim()
-        : "";
+      typeof body.customer_name === "string" ? body.customer_name.trim() : "";
 
     const customerPhone =
-      typeof payload.customer_phone === "string"
-        ? payload.customer_phone.trim()
-        : "";
+      typeof body.customer_phone === "string" ? body.customer_phone.trim() : "";
 
     const orderReference =
-      typeof payload.order_reference === "string"
-        ? payload.order_reference.trim()
-        : null;
-
-    const items = payload.items;
+      typeof body.order_reference === "string"
+        ? body.order_reference.trim()
+        : "";
 
     if (!customerName || customerName.length > 150) {
       return NextResponse.json(
-        { error: "Enter a valid customer name." },
+        {
+          error:
+            "Customer name is required and must not exceed 150 characters.",
+        },
         { status: 400 },
       );
     }
@@ -140,21 +167,25 @@ export async function POST(request: NextRequest) {
       !/^[+0-9\s()-]+$/.test(customerPhone)
     ) {
       return NextResponse.json(
-        { error: "Enter a valid customer phone number." },
+        { error: "Please enter a valid customer phone number." },
         { status: 400 },
       );
     }
 
-    if (orderReference !== null && orderReference.length > 100) {
+    if (orderReference.length > 100) {
       return NextResponse.json(
-        { error: "Order reference is too long." },
+        { error: "Order reference must not exceed 100 characters." },
         { status: 400 },
       );
     }
 
-    if (!Array.isArray(items) || items.length < 1 || items.length > 20) {
+    if (
+      !Array.isArray(body.items) ||
+      body.items.length < 1 ||
+      body.items.length > 20
+    ) {
       return NextResponse.json(
-        { error: "Select between 1 and 20 products." },
+        { error: "Please add between 1 and 20 products." },
         { status: 400 },
       );
     }
@@ -165,57 +196,67 @@ export async function POST(request: NextRequest) {
       product_variant: string | null;
     }[] = [];
 
-    for (const item of items) {
-      if (typeof item !== "object" || item === null || Array.isArray(item)) {
+    for (const item of body.items) {
+      if (!isRecord(item)) {
         return NextResponse.json(
           { error: "Invalid product information." },
           { status: 400 },
         );
       }
 
-      const product = item as Record<string, unknown>;
-
+      const rawProductId = item.product_id;
       const productId =
-        product.product_id === null ||
-        product.product_id === undefined ||
-        product.product_id === ""
+        rawProductId === undefined ||
+        rawProductId === null ||
+        rawProductId === ""
           ? null
-          : product.product_id;
+          : typeof rawProductId === "string"
+            ? rawProductId.trim()
+            : "invalid";
 
       const productName =
-        typeof product.product_name === "string"
-          ? product.product_name.trim()
+        typeof item.product_name === "string" ? item.product_name.trim() : "";
+
+      const productVariant =
+        typeof item.product_variant === "string"
+          ? item.product_variant.trim()
           : "";
 
-      const variant =
-        typeof product.product_variant === "string"
-          ? product.product_variant.trim()
-          : null;
-
       if (
-        !productName ||
-        productName.length > 200 ||
-        (variant !== null && variant.length > 150) ||
-        (productId !== null &&
-          (typeof productId !== "string" ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-              productId,
-            )))
+        productId === "invalid" ||
+        (productId !== null && !UUID_REGEX.test(productId))
       ) {
         return NextResponse.json(
-          { error: "Invalid product information." },
+          { error: "Invalid product ID." },
+          { status: 400 },
+        );
+      }
+
+      if (!productName || productName.length > 200) {
+        return NextResponse.json(
+          {
+            error:
+              "Each product must have a valid name (maximum 200 characters).",
+          },
+          { status: 400 },
+        );
+      }
+
+      if (productVariant.length > 150) {
+        return NextResponse.json(
+          { error: "Product variant must not exceed 150 characters." },
           { status: 400 },
         );
       }
 
       normalizedItems.push({
-        product_id: productId as string | null,
+        product_id: productId,
         product_name_snapshot: productName,
-        product_variant: variant || null,
+        product_variant: productVariant || null,
       });
     }
 
-    // Verify every linked product exists.
+    // Verify that every linked product still exists and is active.
     const linkedProductIds = [
       ...new Set(
         normalizedItems
@@ -225,62 +266,65 @@ export async function POST(request: NextRequest) {
     ];
 
     if (linkedProductIds.length > 0) {
-      const products = await prisma.products.findMany({
-        where: {
-          id: { in: linkedProductIds },
-          is_active: true,
-        },
-        select: {
-          id: true,
-          name: true,
-        },
-      });
+      const { data: products, error: productsError } = await supabase
+        .from("products")
+        .select("id, name")
+        .in("id", linkedProductIds)
+        .eq("is_active", true);
 
-      if (products.length !== linkedProductIds.length) {
+      if (productsError) {
+        throw productsError;
+      }
+
+      const productMap = new Map(
+        (products ?? []).map((product) => [product.id, product.name]),
+      );
+
+      if (productMap.size !== linkedProductIds.length) {
         return NextResponse.json(
-          { error: "One or more selected products are unavailable." },
+          {
+            error:
+              "One or more selected products are unavailable or inactive. Please refresh and try again.",
+          },
           { status: 400 },
         );
       }
 
-      const productNames = new Map(
-        products.map((product) => [product.id, product.name]),
-      );
-
+      // Use the actual database product name for linked products.
       for (const item of normalizedItems) {
         if (item.product_id) {
-          item.product_name_snapshot = productNames.get(item.product_id)!;
+          const databaseName = productMap.get(item.product_id);
+
+          if (databaseName) {
+            item.product_name_snapshot = databaseName;
+          }
         }
       }
     }
 
-    // Cryptographically secure invitation token.
+    // Store only the SHA-256 hash. The raw token is shown to the customer.
     const rawToken = randomBytes(32).toString("hex");
-
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
 
-    const invitation = await prisma.review_invitations.create({
-      data: {
-        customer_name: customerName,
-        customer_phone: customerPhone,
-        order_reference: orderReference || null,
-        token_hash: tokenHash,
-        status: "pending",
-        expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        created_by: user.id,
-        review_invitation_items: {
-          create: normalizedItems,
-        },
+    // The RPC creates the invitation and its items atomically.
+    const { data: invitation, error: invitationError } = await supabase.rpc(
+      "create_review_invitation",
+      {
+        p_customer_name: customerName,
+        p_customer_phone: customerPhone,
+        p_order_reference: orderReference || null,
+        p_token_hash: tokenHash,
+        p_items: normalizedItems,
       },
-      select: {
-        id: true,
-        customer_name: true,
-        order_reference: true,
-        status: true,
-        expires_at: true,
-        created_at: true,
-      },
-    });
+    );
+
+    if (invitationError) {
+      throw invitationError;
+    }
+
+    if (!invitation || typeof invitation !== "object") {
+      throw new Error("Invitation creation returned an invalid response.");
+    }
 
     const reviewUrl = new URL(
       `/review/${rawToken}`,

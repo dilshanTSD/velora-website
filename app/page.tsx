@@ -1,7 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { getDb } from "@/lib/prisma";
 import { createAdminClient } from "@/lib/supabase/admin";
 import HomepageReviews, {
   type HomepageReview,
@@ -143,44 +142,94 @@ export default async function Home() {
     offerTiers = (data ?? []) as HomeOfferTier[];
   }
 
-  // Initialize Prisma using Cloudflare Hyperdrive.
-  const prisma = getDb();
-
   // PUBLIC HOMEPAGE REVIEWS
   let homepageReviews: HomepageReview[] = [];
   let averageReviewRating = 0;
   let totalReviewCount = 0;
 
   try {
-    const publishedReviews = await prisma.customer_reviews.findMany({
-      where: { status: "published" },
-      select: {
-        id: true,
-        customer_name: true,
-        rating: true,
-        review_text: true,
-        submitted_at: true,
-        customer_review_photos: {
-          select: { storage_path: true, alt_text: true },
-          orderBy: { sort_order: "asc" },
-          take: 1,
-        },
-      },
-      orderBy: { submitted_at: "desc" },
-    });
+    // Fetch the latest 8 published reviews and their associated photos.
+    const { data: recentReviews, error: recentReviewsError } = await supabase
+      .from("customer_reviews")
+      .select(
+        `
+        id,
+        customer_name,
+        rating,
+        review_text,
+        submitted_at,
+        customer_review_photos (
+          storage_path,
+          alt_text,
+          sort_order
+        )
+      `,
+      )
+      .eq("status", "published")
+      .order("submitted_at", { ascending: false })
+      .order("sort_order", {
+        referencedTable: "customer_review_photos",
+        ascending: true,
+      })
+      .limit(8);
 
-    totalReviewCount = publishedReviews.length;
+    if (recentReviewsError) {
+      throw recentReviewsError;
+    }
+
+    // Get the exact number of published reviews.
+    const { count, error: countError } = await supabase
+      .from("customer_reviews")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "published");
+
+    if (countError) {
+      throw countError;
+    }
+
+    totalReviewCount = count ?? 0;
 
     if (totalReviewCount > 0) {
-      averageReviewRating =
-        publishedReviews.reduce((total, review) => total + review.rating, 0) /
-        totalReviewCount;
+      // Read ratings in pages so the average is not affected by the API row limit.
+      const pageSize = 1000;
+      let ratingTotal = 0;
+      let fetchedRatings = 0;
 
+      while (fetchedRatings < totalReviewCount) {
+        const { data: ratingRows, error: ratingError } = await supabase
+          .from("customer_reviews")
+          .select("rating")
+          .eq("status", "published")
+          .range(fetchedRatings, fetchedRatings + pageSize - 1);
+
+        if (ratingError) {
+          throw ratingError;
+        }
+
+        if (!ratingRows || ratingRows.length === 0) {
+          break;
+        }
+
+        ratingTotal += ratingRows.reduce(
+          (total, review) => total + Number(review.rating),
+          0,
+        );
+
+        fetchedRatings += ratingRows.length;
+      }
+
+      if (fetchedRatings !== totalReviewCount) {
+        throw new Error("Unable to retrieve all published review ratings.");
+      }
+
+      averageReviewRating = ratingTotal / totalReviewCount;
+
+      // Customer review photos are stored in a private bucket.
       const storage = createAdminClient();
 
       homepageReviews = await Promise.all(
-        publishedReviews.slice(0, 8).map(async (review) => {
-          const photo = review.customer_review_photos[0];
+        (recentReviews ?? []).map(async (review) => {
+          const photo = review.customer_review_photos?.[0];
           let photoUrl: string | null = null;
 
           if (photo?.storage_path) {
@@ -188,7 +237,10 @@ export default async function Home() {
               const { data, error } = await storage.storage
                 .from("review-photos")
                 .createSignedUrl(photo.storage_path, 60 * 60);
-              if (!error) photoUrl = data?.signedUrl ?? null;
+
+              if (!error) {
+                photoUrl = data?.signedUrl ?? null;
+              }
             } catch {
               photoUrl = null;
             }
@@ -197,9 +249,9 @@ export default async function Home() {
           return {
             id: review.id,
             customer_name: review.customer_name,
-            rating: review.rating,
+            rating: Number(review.rating),
             review_text: review.review_text,
-            submitted_at: review.submitted_at.toISOString(),
+            submitted_at: review.submitted_at,
             photoUrl,
             photoAlt: photo?.alt_text ?? null,
           };

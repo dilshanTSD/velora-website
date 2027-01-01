@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { getDb } from "@/lib/prisma";
 import { requireAdmin, AdminAuthError } from "@/lib/supabase/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -15,7 +14,6 @@ type ReviewUpdateData = {
   review_text?: string;
   rating?: number;
   status?: "published" | "unpublished";
-  published_at?: Date | null;
 };
 
 const PHOTO_BUCKET = "review-photos";
@@ -40,7 +38,12 @@ function errorResponse(error: unknown) {
 async function getReviewId(context: Context) {
   const { id } = await context.params;
 
-  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+  if (
+    !id ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      id,
+    )
+  ) {
     return null;
   }
 
@@ -181,6 +184,22 @@ async function removeStorageFiles(paths: string[]) {
   }
 }
 
+function getOldPaths(result: unknown): string[] {
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("old_paths" in result)
+  ) {
+    return [];
+  }
+
+  const paths = (result as { old_paths?: unknown }).old_paths;
+
+  return Array.isArray(paths)
+    ? paths.filter((path): path is string => typeof path === "string")
+    : [];
+}
+
 /**
  * UPDATE REVIEW
  * Supports JSON updates and multipart photo add / replace / remove.
@@ -189,10 +208,7 @@ export async function PATCH(request: NextRequest, context: Context) {
   let newlyUploadedPath: string | null = null;
 
   try {
-    await requireAdmin();
-
-    // Initialize Prisma using Cloudflare Hyperdrive.
-    const prisma = getDb();
+    const { supabase } = await requireAdmin();
 
     const id = await getReviewId(context);
 
@@ -201,22 +217,6 @@ export async function PATCH(request: NextRequest, context: Context) {
         { error: "Invalid review ID." },
         { status: 400 },
       );
-    }
-
-    const existingReview = await prisma.customer_reviews.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        status: true,
-        published_at: true,
-        customer_review_photos: {
-          select: { storage_path: true },
-        },
-      },
-    });
-
-    if (!existingReview) {
-      return NextResponse.json({ error: "Review not found." }, { status: 404 });
     }
 
     let payload: Record<string, unknown>;
@@ -289,27 +289,16 @@ export async function PATCH(request: NextRequest, context: Context) {
       );
     }
 
-    if (data.status === "published") {
-      data.published_at =
-        existingReview.status === "published"
-          ? (existingReview.published_at ?? new Date())
-          : new Date();
-    } else if (data.status === "unpublished") {
-      data.published_at = null;
-    }
-
-    const oldPaths = existingReview.customer_review_photos.map(
-      (photo) => photo.storage_path,
-    );
-
-    // Upload replacement first. Never delete the old photo before upload succeeds.
+    // Upload replacement first. Keep the old photo until
+    // the database transaction succeeds.
     if (photoAction === "replace" && photoFile) {
       const { bytes, extension } = await validatePhoto(photoFile);
+
       const storagePath = `${id}/${randomUUID()}.${extension}`;
 
-      const supabase = createAdminClient();
+      const supabaseAdmin = createAdminClient();
 
-      const { error: uploadError } = await supabase.storage
+      const { error: uploadError } = await supabaseAdmin.storage
         .from(PHOTO_BUCKET)
         .upload(storagePath, bytes, {
           contentType: photoFile.type,
@@ -329,47 +318,39 @@ export async function PATCH(request: NextRequest, context: Context) {
       newlyUploadedPath = storagePath;
     }
 
-    const shouldChangePhoto =
-      photoAction === "remove" || photoAction === "replace";
+    const { data: result, error: updateError } = await supabase.rpc(
+      "update_customer_review",
+      {
+        p_review_id: id,
+        p_updates: data,
+        p_photo_action: photoAction,
+        p_new_photo_path: newlyUploadedPath,
+      },
+    );
 
-    try {
-      await prisma.$transaction(async (tx) => {
-        if (Object.keys(data).length > 0) {
-          await tx.customer_reviews.update({
-            where: { id },
-            data,
-          });
-        }
-
-        if (shouldChangePhoto) {
-          await tx.customer_review_photos.deleteMany({
-            where: { review_id: id },
-          });
-
-          if (photoAction === "replace" && newlyUploadedPath) {
-            await tx.customer_review_photos.create({
-              data: {
-                review_id: id,
-                storage_path: newlyUploadedPath,
-                alt_text: null,
-                sort_order: 0,
-              },
-            });
-          }
-        }
-      });
-    } catch (databaseError) {
-      // Keep the old photo and clean up only the newly uploaded file.
-      if (newlyUploadedPath) {
-        await removeStorageFiles([newlyUploadedPath]);
+    if (updateError) {
+      if (updateError.message.includes("REVIEW_NOT_FOUND")) {
+        return NextResponse.json(
+          { error: "Review not found." },
+          { status: 404 },
+        );
       }
 
-      throw databaseError;
+      throw updateError;
     }
+
+    // Database transaction succeeded. The new photo is now
+    // referenced by the database and must not be cleaned up.
+    newlyUploadedPath = null;
+
+    const oldPaths = getOldPaths(result);
 
     let photoCleanupSuccessful = true;
 
-    if (shouldChangePhoto && oldPaths.length > 0) {
+    if (
+      (photoAction === "remove" || photoAction === "replace") &&
+      oldPaths.length > 0
+    ) {
       photoCleanupSuccessful = await removeStorageFiles(oldPaths);
     }
 
@@ -380,17 +361,13 @@ export async function PATCH(request: NextRequest, context: Context) {
     });
   } catch (error) {
     if (newlyUploadedPath) {
-      // Best-effort cleanup if an error happened after upload.
       await removeStorageFiles([newlyUploadedPath]);
-    }
-
-    if (error instanceof Error && error.message.startsWith("Photo")) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     if (
       error instanceof Error &&
-      (error.message.includes("supported") ||
+      (error.message.startsWith("Photo") ||
+        error.message.includes("supported") ||
         error.message.includes("selected file"))
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
@@ -405,10 +382,7 @@ export async function PATCH(request: NextRequest, context: Context) {
  */
 export async function DELETE(_request: NextRequest, context: Context) {
   try {
-    await requireAdmin();
-
-    // Initialize Prisma using Cloudflare Hyperdrive.
-    const prisma = getDb();
+    const { supabase } = await requireAdmin();
 
     const id = await getReviewId(context);
 
@@ -419,27 +393,25 @@ export async function DELETE(_request: NextRequest, context: Context) {
       );
     }
 
-    const existingReview = await prisma.customer_reviews.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        customer_review_photos: {
-          select: { storage_path: true },
-        },
+    const { data: result, error: deleteError } = await supabase.rpc(
+      "delete_customer_review",
+      {
+        p_review_id: id,
       },
-    });
-
-    if (!existingReview) {
-      return NextResponse.json({ error: "Review not found." }, { status: 404 });
-    }
-
-    const storagePaths = existingReview.customer_review_photos.map(
-      (photo) => photo.storage_path,
     );
 
-    await prisma.customer_reviews.delete({
-      where: { id },
-    });
+    if (deleteError) {
+      if (deleteError.message.includes("REVIEW_NOT_FOUND")) {
+        return NextResponse.json(
+          { error: "Review not found." },
+          { status: 404 },
+        );
+      }
+
+      throw deleteError;
+    }
+
+    const storagePaths = getOldPaths(result);
 
     const photoCleanupSuccessful = await removeStorageFiles(storagePaths);
 

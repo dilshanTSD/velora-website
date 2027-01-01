@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomUUID } from "node:crypto";
-import { getDb } from "@/lib/prisma";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -13,6 +12,50 @@ function isWebP(bytes: Uint8Array) {
     bytes.length >= 12 &&
     String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
     String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
+  );
+}
+
+function rpcErrorResponse(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (message.includes("INVITATION_NOT_FOUND")) {
+    return NextResponse.json(
+      { error: "Invitation not found." },
+      { status: 404 },
+    );
+  }
+
+  if (message.includes("INVITATION_ALREADY_USED")) {
+    return NextResponse.json(
+      { error: "This invitation has already been used." },
+      { status: 409 },
+    );
+  }
+
+  if (message.includes("INVITATION_EXPIRED")) {
+    return NextResponse.json(
+      { error: "This invitation has expired." },
+      { status: 410 },
+    );
+  }
+
+  if (
+    message.includes("INVALID_INVITATION") ||
+    message.includes("INVALID_RATING") ||
+    message.includes("INVALID_REVIEW_TEXT") ||
+    message.includes("INVALID_PHOTO_PATH")
+  ) {
+    return NextResponse.json(
+      { error: "Invalid review submission." },
+      { status: 400 },
+    );
+  }
+
+  console.error("Review submission RPC error:", error);
+
+  return NextResponse.json(
+    { error: "Unable to submit your review. Please try again." },
+    { status: 500 },
   );
 }
 
@@ -105,21 +148,18 @@ export async function POST(request: NextRequest) {
 
     const tokenHash = createHash("sha256").update(token).digest("hex");
 
-    const now = new Date();
+    const supabaseAdmin = createAdminClient();
 
-    // Initialize Prisma using Cloudflare Hyperdrive.
-    const prisma = getDb();
+    // Find the invitation using only the hashed token.
+    const { data: invitation, error: invitationError } = await supabaseAdmin
+      .from("review_invitations")
+      .select("id, status, expires_at")
+      .eq("token_hash", tokenHash)
+      .maybeSingle();
 
-    const invitation = await prisma.review_invitations.findUnique({
-      where: {
-        token_hash: tokenHash,
-      },
-      select: {
-        id: true,
-        status: true,
-        expires_at: true,
-      },
-    });
+    if (invitationError) {
+      throw invitationError;
+    }
 
     if (!invitation) {
       return NextResponse.json(
@@ -135,20 +175,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (invitation.expires_at <= now) {
+    if (new Date(invitation.expires_at).getTime() <= Date.now()) {
       return NextResponse.json(
         { error: "This invitation has expired." },
         { status: 410 },
       );
     }
 
-    // Upload the optional photo before the database transaction.
-    // If the transaction fails, the uploaded object is removed below.
+    // Upload optional photo before the database transaction.
+    // If the RPC fails, cleanup removes this uploaded object.
     if (photo) {
-      const bytes = await photo.arrayBuffer();
       const storagePath = `${invitation.id}/${randomUUID()}.webp`;
 
-      const supabaseAdmin = createAdminClient();
+      const bytes = await photo.arrayBuffer();
 
       const { error: uploadError } = await supabaseAdmin.storage
         .from(PHOTO_BUCKET)
@@ -169,66 +208,34 @@ export async function POST(request: NextRequest) {
       uploadedPath = storagePath;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const claimed = await tx.review_invitations.updateMany({
-        where: {
-          id: invitation.id,
-          status: "pending",
-          expires_at: {
-            gt: now,
-          },
-        },
-        data: {
-          status: "completed",
-          completed_at: now,
-        },
-      });
+    // The RPC locks and validates the invitation and performs
+    // all database writes in one transaction.
+    const { data: review, error: submissionError } = await supabaseAdmin.rpc(
+      "submit_customer_review",
+      {
+        p_token_hash: tokenHash,
+        p_rating: rating,
+        p_review_text: reviewText,
+        p_photo_path: uploadedPath,
+      },
+    );
 
-      if (claimed.count !== 1) {
-        throw new Error("INVITATION_ALREADY_USED");
-      }
+    if (submissionError) {
+      throw submissionError;
+    }
 
-      const review = await tx.customer_reviews.create({
-        data: {
-          invitation_id: invitation.id,
-          customer_name: (
-            await tx.review_invitations.findUniqueOrThrow({
-              where: { id: invitation.id },
-              select: { customer_name: true },
-            })
-          ).customer_name,
-          rating,
-          review_text: reviewText,
-          status: "published",
-          submitted_at: now,
-          updated_at: now,
-          published_at: now,
-        },
-        select: {
-          id: true,
-          rating: true,
-          submitted_at: true,
-        },
-      });
+    if (!review || typeof review !== "object") {
+      throw new Error("Invalid review submission response.");
+    }
 
-      if (uploadedPath) {
-        await tx.customer_review_photos.create({
-          data: {
-            review_id: review.id,
-            storage_path: uploadedPath,
-            sort_order: 0,
-          },
-        });
-      }
-
-      return review;
-    });
+    // Database transaction succeeded. Do not remove the photo.
+    uploadedPath = null;
 
     return NextResponse.json(
       {
         success: true,
         message: "Thank you for sharing your experience!",
-        review: result,
+        review,
       },
       { status: 201 },
     );
@@ -250,20 +257,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (error instanceof Error) {
-      if (error.message === "INVITATION_ALREADY_USED") {
-        return NextResponse.json(
-          { error: "This invitation has already been used." },
-          { status: 409 },
-        );
-      }
-    }
-
-    console.error("Review submission error:", error);
-
-    return NextResponse.json(
-      { error: "Unable to submit your review. Please try again." },
-      { status: 500 },
-    );
+    return rpcErrorResponse(error);
   }
 }

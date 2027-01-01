@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getDb } from "@/lib/prisma";
 import ReviewActions from "./review-actions";
 import ReviewDetailsModal from "./review-details-modal";
 import InvitationForm from "./invitation-form";
@@ -166,47 +165,80 @@ export default async function ReviewsPage({ searchParams }: Props) {
     redirect("/admin/login?error=unauthorized");
   }
 
-  // Initialize Prisma using Cloudflare Hyperdrive.
-  const prisma = getDb();
+  // Load active products for the review invitation form using Supabase.
+  const { data: productRows, error: productsLoadError } = await supabase
+    .from("products")
+    .select("id, name")
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
 
-  // Load active products for the review invitation form.
-  const invitationProducts = await prisma.products.findMany({
-    where: { is_active: true },
-    select: { id: true, name: true },
-    orderBy: [{ sort_order: "asc" }, { name: "asc" }],
-  });
+  if (productsLoadError) {
+    console.error(
+      "Review invitation products loading error:",
+      productsLoadError,
+    );
+    throw new Error("Unable to load products for review invitations.");
+  }
 
-  // Load reviews using Prisma.
+  const invitationProducts = (productRows ?? []) as {
+    id: string;
+    name: string;
+  }[];
+
+  // Load reviews and their associated private photos using Supabase.
   let reviews: Review[] = [];
   let loadError: string | null = null;
 
   try {
-    const rows = await prisma.customer_reviews.findMany({
-      select: {
-        id: true,
-        invitation_id: true,
-        customer_name: true,
-        rating: true,
-        review_text: true,
-        status: true,
-        submitted_at: true,
-        updated_at: true,
-        published_at: true,
-        customer_review_photos: {
-          select: {
-            storage_path: true,
-            alt_text: true,
-            sort_order: true,
-          },
-          orderBy: {
-            sort_order: "asc",
-          },
-        },
-      },
-      orderBy: {
-        submitted_at: "desc",
-      },
-    });
+    const { data: reviewRows, error: reviewsLoadError } = await supabase
+      .from("customer_reviews")
+      .select(
+        `
+        id,
+        invitation_id,
+        customer_name,
+        rating,
+        review_text,
+        status,
+        submitted_at,
+        updated_at,
+        published_at,
+        customer_review_photos (
+          storage_path,
+          alt_text,
+          sort_order
+        )
+      `,
+      )
+      .order("submitted_at", { ascending: false })
+      .order("sort_order", {
+        referencedTable: "customer_review_photos",
+        ascending: true,
+      });
+
+    if (reviewsLoadError) {
+      throw reviewsLoadError;
+    }
+
+    type ReviewRow = {
+      id: string;
+      invitation_id: string;
+      customer_name: string;
+      rating: number;
+      review_text: string;
+      status: "published" | "unpublished";
+      submitted_at: string;
+      updated_at: string;
+      published_at: string | null;
+      customer_review_photos: {
+        storage_path: string;
+        alt_text: string | null;
+        sort_order: number;
+      }[];
+    };
+
+    const rows = (reviewRows ?? []) as unknown as ReviewRow[];
 
     // Private photo signed URLs.
     const adminClient = createAdminClient();
@@ -214,7 +246,7 @@ export default async function ReviewsPage({ searchParams }: Props) {
     reviews = await Promise.all(
       rows.map(async (review) => {
         const photos = await Promise.all(
-          review.customer_review_photos.map(async (photo) => {
+          (review.customer_review_photos ?? []).map(async (photo) => {
             try {
               const { data, error } = await adminClient.storage
                 .from("review-photos")
@@ -243,12 +275,12 @@ export default async function ReviewsPage({ searchParams }: Props) {
           id: review.id,
           invitation_id: review.invitation_id,
           customer_name: review.customer_name,
-          rating: review.rating,
+          rating: Number(review.rating),
           review_text: review.review_text,
-          status: review.status as "published" | "unpublished",
-          submitted_at: review.submitted_at.toISOString(),
-          updated_at: review.updated_at.toISOString(),
-          published_at: review.published_at?.toISOString() ?? null,
+          status: review.status,
+          submitted_at: review.submitted_at,
+          updated_at: review.updated_at,
+          published_at: review.published_at,
           customer_review_photos: photos,
         };
       }),
