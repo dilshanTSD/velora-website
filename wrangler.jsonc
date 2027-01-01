@@ -1,11 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "velora-website",
+  "name": "velora-website-worker",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-26",
   "compatibility_flags": ["nodejs_compat"],
+
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS",
+  },
+
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://ppwfzncqhzyokqjoxgaa.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_AGbj4S06h8TuQH0OJqpf0g_o-S7ug0J",
   },
 }
