@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { prisma } from "@/lib/prisma";
+import { getDb } from "@/lib/prisma";
 import { createAdminClient } from "@/lib/supabase/admin";
 import HomepageReviews, {
   type HomepageReview,
@@ -142,6 +142,9 @@ export default async function Home() {
       .order("sort_order", { ascending: true });
     offerTiers = (data ?? []) as HomeOfferTier[];
   }
+
+  // Initialize Prisma using Cloudflare Hyperdrive.
+  const prisma = getDb();
 
   // PUBLIC HOMEPAGE REVIEWS
   let homepageReviews: HomepageReview[] = [];

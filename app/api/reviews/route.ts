@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes, createHash } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { getDb } from "@/lib/prisma";
 import { requireAdmin, AdminAuthError } from "@/lib/supabase/require-admin";
+
+export const runtime = "nodejs";
 
 function errorResponse(error: unknown) {
   if (error instanceof AdminAuthError) {
@@ -22,6 +24,9 @@ function errorResponse(error: unknown) {
 export async function GET(request: NextRequest) {
   try {
     await requireAdmin();
+
+    // Initialize Prisma using Cloudflare Hyperdrive.
+    const prisma = getDb();
 
     const searchParams = request.nextUrl.searchParams;
     const search = searchParams.get("search")?.trim() ?? "";
@@ -90,6 +95,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireAdmin();
+
+    // Initialize Prisma using Cloudflare Hyperdrive.
+    const prisma = getDb();
 
     const body: unknown = await request.json();
 

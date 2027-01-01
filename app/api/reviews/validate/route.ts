@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { getDb } from "@/lib/prisma";
+
+export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
@@ -24,6 +26,9 @@ export async function POST(request: NextRequest) {
     }
 
     const tokenHash = createHash("sha256").update(token).digest("hex");
+
+    // Initialize Prisma using Cloudflare Hyperdrive.
+    const prisma = getDb();
 
     const invitation = await prisma.review_invitations.findUnique({
       where: {

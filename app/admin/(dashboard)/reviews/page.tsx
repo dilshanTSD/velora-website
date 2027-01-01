@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { prisma } from "@/lib/prisma";
+import { getDb } from "@/lib/prisma";
 import ReviewActions from "./review-actions";
 import ReviewDetailsModal from "./review-details-modal";
 import InvitationForm from "./invitation-form";
@@ -165,6 +165,9 @@ export default async function ReviewsPage({ searchParams }: Props) {
   if (profile?.role !== "admin") {
     redirect("/admin/login?error=unauthorized");
   }
+
+  // Initialize Prisma using Cloudflare Hyperdrive.
+  const prisma = getDb();
 
   // Load active products for the review invitation form.
   const invitationProducts = await prisma.products.findMany({

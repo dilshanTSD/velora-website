@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { prisma } from "@/lib/prisma";
+import { getDb } from "@/lib/prisma";
 import { requireAdmin, AdminAuthError } from "@/lib/supabase/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -164,6 +164,7 @@ async function removeStorageFiles(paths: string[]) {
 
   try {
     const supabase = createAdminClient();
+
     const { error } = await supabase.storage
       .from(PHOTO_BUCKET)
       .remove(validPaths);
@@ -189,6 +190,9 @@ export async function PATCH(request: NextRequest, context: Context) {
 
   try {
     await requireAdmin();
+
+    // Initialize Prisma using Cloudflare Hyperdrive.
+    const prisma = getDb();
 
     const id = await getReviewId(context);
 
@@ -402,6 +406,9 @@ export async function PATCH(request: NextRequest, context: Context) {
 export async function DELETE(_request: NextRequest, context: Context) {
   try {
     await requireAdmin();
+
+    // Initialize Prisma using Cloudflare Hyperdrive.
+    const prisma = getDb();
 
     const id = await getReviewId(context);
 
