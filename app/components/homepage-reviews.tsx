@@ -41,10 +41,28 @@ function StarRating({
 }
 
 function formatReviewDate(value: string) {
-  return new Intl.DateTimeFormat("en-LK", {
-    month: "long",
-    year: "numeric",
-  }).format(new Date(value));
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const months = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
+
+  return `${months[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
 export default function HomepageReviews({
